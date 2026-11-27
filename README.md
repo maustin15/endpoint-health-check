@@ -37,3 +37,5 @@ and Healthy otherwise. A failure outranks an unknown.
 ## Dashboard
 
 ![Fleet dashboard](docs/dashboard.png)
+
+**Live demo:** https://maustin15.github.io/endpoint-health-check/
