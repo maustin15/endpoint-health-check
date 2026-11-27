@@ -11,20 +11,25 @@ $root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 if (-not $DataPath) { $DataPath = Join-Path $root "sample-data" }
 if (-not $OutFile)  { $OutFile  = Join-Path $root "dashboard.html" }
 
-# Severity says how much a failed check matters. Security controls are Critical.
+# Baseline policy: one row per check with its pass rule and severity.
+# The severity says how much a failure matters (security controls are Critical) and is shown on the page.
+$policy = @(
+    @{ Name = "Last Windows Update";  Match = "Last Windows Update";  Severity = "Critical"; Rule = "Latest update installed within 30 days" }
+    @{ Name = "Windows Firewall";     Match = "Windows Firewall";     Severity = "Critical"; Rule = "Domain, Private and Public profiles all on" }
+    @{ Name = "Windows Defender";     Match = "Windows Defender";     Severity = "Critical"; Rule = "Real-time protection on, definitions 7 days old or newer" }
+    @{ Name = "BitLocker";            Match = "BitLocker*";           Severity = "Critical"; Rule = "BitLocker protection on for C:" }
+    @{ Name = "Disk Space";           Match = "Disk Space*";          Severity = "High";     Rule = "At least 15% free on each local drive" }
+    @{ Name = "Critical Services";    Match = "Critical Services";    Severity = "High";     Rule = "Defender, Firewall, Event Log, DNS Client and BFE running" }
+    @{ Name = "Network Connectivity"; Match = "Network Connectivity"; Severity = "High";     Rule = "DNS resolves and the internet is reachable" }
+    @{ Name = "System Uptime";        Match = "System Uptime";        Severity = "Medium";   Rule = "Restarted within the last 14 days" }
+    @{ Name = "System Errors (24h)";  Match = "System Errors*";       Severity = "Medium";   Rule = "10 or fewer critical or error events in 24 hours" }
+    @{ Name = "Operating System";     Match = "Operating System";     Severity = "Info";     Rule = "Reported for inventory (OS and build), not scored" }
+)
 function Get-Severity([string]$Check) {
-    switch -Wildcard ($Check) {
-        "Last Windows Update"  { return "Critical" }
-        "Windows Firewall"     { return "Critical" }
-        "Windows Defender"     { return "Critical" }
-        "BitLocker*"           { return "Critical" }
-        "Disk Space*"          { return "High" }
-        "Critical Services"    { return "High" }
-        "Network Connectivity" { return "High" }
-        "Operating System"     { return "Info" }
-        default                { return "Medium" }
-    }
+    foreach ($p in $policy) { if ($Check -like $p.Match) { return $p.Severity } }
+    return "Medium"
 }
+function Enc([object]$Text) { [System.Net.WebUtility]::HtmlEncode([string]$Text) }
 $weight = @{ Critical = 10; High = 5; Medium = 2; Info = 0 }
 
 # Windows PowerShell 5.1 quirk: without this, ConvertTo-Json can write arrays as {value, Count}
@@ -135,6 +140,13 @@ main{padding:22px 28px 30px;max-width:1500px;margin:0 auto}
 .chip.u{background:#fff6dc;border-color:#f3e0a3;color:#7a5800}
 .issues .cnt{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
 .empty{color:var(--muted);padding:8px 0}
+[hidden]{display:none!important}
+.sev-Info{background:#8a96a8}
+table.plain{min-width:0}
+.static{margin-bottom:16px}
+.static p{margin:0 0 14px}
+.baseline{margin-top:16px}
+.baseline td:first-child{font-weight:600;white-space:nowrap}
 .toolbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 .toolbar h2{margin:0 auto 0 0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -171,15 +183,16 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
 <header>
 <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 5v8c0 7.5-5.1 13.4-12 15-6.9-1.6-12-7.5-12-15V7z" fill="#2f6fde"/><path d="M10 16.5l4 4 8-9" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <div><h1>Endpoint Health Console</h1><div class="sub">Windows fleet compliance &middot; patching, hardening, monitoring</div></div>
-<div class="meta" id="meta"></div>
+<div class="meta">{{META}}</div>
 </header>
 <main>
-<section class="kpis" id="kpis"></section>
-<section class="grid2">
+{{STATIC}}
+<section class="kpis" id="kpis" data-js hidden></section>
+<section class="grid2" data-js hidden>
 <div class="panel"><h2>Compliance by check</h2><div id="bychecks"></div></div>
 <div class="panel"><h2>Top issues</h2><ul class="issues" id="issues"></ul></div>
 </section>
-<section class="panel">
+<section class="panel" data-js hidden>
 <div class="toolbar">
 <h2>Devices</h2>
 <div class="seg" id="filters"></div>
@@ -189,9 +202,9 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
 <thead><tr><th>Device</th><th>State</th><th>Operating system</th><th>Risk</th><th>Checks</th><th>Findings</th><th>Last report</th></tr></thead>
 <tbody id="devrows"></tbody></table></div>
 </section>
+{{BASELINE}}
 <footer>
-<b>Baseline:</b> patches installed within 30 days &middot; at least 15% free disk &middot; firewall on for all profiles &middot; Defender real-time on with definitions 7 days old or newer &middot; BitLocker on C: &middot; restarted within 14 days &middot; critical services running &middot; 10 or fewer system errors in 24h &middot; DNS and internet reachable.<br>
-<b>Scoring:</b> a device is Unhealthy if any check fails, Unknown if any check could not be read, otherwise Healthy. Risk score weights failures by severity (Critical 10, High 5, Medium 2); an unreadable check counts half.
+<b>Scoring:</b> a device is Unhealthy if any check fails, Unknown if any check could not be read, otherwise Healthy. Risk score adds each failed check's severity weight (Critical 10, High 5, Medium 2); a check that could not be read counts half.
 </footer>
 </main>
 '@
@@ -235,10 +248,10 @@ $app = @'
   var compliance = total ? Math.round(states.Healthy / total * 100) : 0;
   var passRate = evaluated ? Math.round(passed / evaluated * 100) : 0;
 
-  el('meta').innerHTML =
-    '<span>Devices<b>' + total + '</b></span>' +
-    '<span>Source<b>' + esc(data.Source) + '</b></span>' +
-    '<span>Generated<b>' + esc(data.Generated) + '</b></span>';
+  // JavaScript is running: remove the plain-HTML report and show the interactive console
+  var staticReport = el('static-report');
+  if (staticReport) { staticReport.parentNode.removeChild(staticReport); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-js]'), function (n) { n.hidden = false; });
 
   // Compliance ring: healthy / unknown / unhealthy segments
   var R = 48, C = 2 * Math.PI * R, off = 0, segs = '';
@@ -363,6 +376,64 @@ $app = @'
 </body></html>
 '@
 
-$html = $head + '<script id="fleet-data" type="application/json">' + $json + '</script>' + "`n" + $app
-$html | Out-File -FilePath $OutFile -Encoding utf8
-Write-Host "Dashboard saved to $OutFile ($($fleet.Count) devices)"
+# Plain-HTML parts built here, so the page still reads correctly where JavaScript does not run
+$total     = @($fleet).Count
+$healthy   = @($fleet | Where-Object { $_.State -eq "Healthy" }).Count
+$unhealthy = @($fleet | Where-Object { $_.State -eq "Unhealthy" }).Count
+$unknown   = @($fleet | Where-Object { $_.State -eq "Unknown" }).Count
+$scored    = @($fleet | ForEach-Object { $_.Checks } | Where-Object { $_.Severity -ne "Info" -and $_.Status -ne "INFO" })
+$passed    = @($scored | Where-Object { $_.Status -eq "PASS" }).Count
+$compliance = [math]::Round($healthy / $total * 100)
+$passRate   = if ($scored.Count) { [math]::Round($passed / $scored.Count * 100) } else { 0 }
+$sevRank = @{ Critical = 0; High = 1; Medium = 2 }
+
+$meta = "<span>Devices<b>$total</b></span><span>Source<b>$(Enc $payload.Source)</b></span><span>Generated<b>$($payload.Generated)</b></span>"
+
+$checkRows = foreach ($g in ($scored | Group-Object Check | Sort-Object @{ Expression = { $sevRank[$_.Group[0].Severity] } }, @{ Expression = "Name" })) {
+    $p = @($g.Group | Where-Object { $_.Status -eq "PASS" }).Count
+    $f = @($g.Group | Where-Object { $_.Status -eq "FAIL" }).Count
+    $u = @($g.Group | Where-Object { $_.Status -eq "UNKNOWN" }).Count
+    $sev = $g.Group[0].Severity
+    "<tr><td>$(Enc $g.Name)</td><td><span class=`"pill sev-$sev`">$sev</span></td><td>$p</td><td>$f</td><td>$u</td><td>$([math]::Round($p / $g.Count * 100))%</td></tr>"
+}
+
+$deviceRows = foreach ($d in ($fleet | Sort-Object @{ Expression = "Risk"; Descending = $true }, @{ Expression = "Hostname" })) {
+    $finds = @($d.Checks | Where-Object { $_.Status -eq "FAIL" -or $_.Status -eq "UNKNOWN" } |
+        ForEach-Object { Enc "$($_.Check) ($($_.Status), $($_.Severity)): $($_.Result)" })
+    $findText = if ($finds.Count) { $finds -join "<br>" } else { "None" }
+    "<tr><td>$(Enc $d.Hostname)</td><td><span class=`"pill st-$($d.State)`">$($d.State)</span></td><td>$(Enc $d.OS)</td><td>$($d.Risk)</td><td>$findText</td><td>$(Enc ($d.Timestamp -replace 'T', ' '))</td></tr>"
+}
+
+$static = @"
+<section class="panel static" id="static-report">
+<h2>Fleet summary</h2>
+<p><b>$compliance%</b> of devices compliant: $healthy healthy, $unhealthy unhealthy, $unknown unknown. $passed of $($scored.Count) scored checks passed ($passRate%).</p>
+<h2>Compliance by check</h2>
+<div class="tablewrap"><table class="plain"><thead><tr><th>Check</th><th>Severity</th><th>Pass</th><th>Fail</th><th>Unknown</th><th>Pass rate</th></tr></thead>
+<tbody>$($checkRows -join "`n")</tbody></table></div>
+<h2 style="margin-top:18px">Devices (riskiest first)</h2>
+<div class="tablewrap"><table class="plain"><thead><tr><th>Device</th><th>State</th><th>Operating system</th><th>Risk</th><th>Findings</th><th>Last report</th></tr></thead>
+<tbody>$($deviceRows -join "`n")</tbody></table></div>
+</section>
+"@
+
+$scoredPolicy = @($policy | Where-Object { $_.Severity -ne "Info" }).Count
+$baselineRows = foreach ($p in $policy) {
+    $w = if ($p.Severity -eq "Info") { "Not scored" } else { "$($weight[$p.Severity]) points" }
+    "<tr><td>$(Enc $p.Name)</td><td>$(Enc $p.Rule)</td><td><span class=`"pill sev-$($p.Severity)`">$($p.Severity)</span></td><td>$w</td></tr>"
+}
+$baseline = @"
+<section class="panel baseline">
+<h2>Baseline policy: $scoredPolicy scored checks plus OS inventory</h2>
+<div class="tablewrap"><table class="plain"><thead><tr><th>Check</th><th>Passes when</th><th>Severity</th><th>Risk weight if failed</th></tr></thead>
+<tbody>$($baselineRows -join "`n")</tbody></table></div>
+</section>
+"@
+
+$page = $head.Replace('{{META}}', $meta).Replace('{{STATIC}}', $static).Replace('{{BASELINE}}', $baseline)
+$html = $page + '<script id="fleet-data" type="application/json">' + $json + '</script>' + "`n" + $app
+
+# Write UTF-8 without a byte-order mark (Out-File in PowerShell 5.1 adds one)
+$fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
+[System.IO.File]::WriteAllText($fullPath, $html, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Dashboard saved to $fullPath ($total devices)"
