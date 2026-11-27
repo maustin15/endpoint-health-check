@@ -18,7 +18,7 @@ $policy = @(
     @{ Name = "Windows Firewall";     Match = "Windows Firewall";     Severity = "Critical"; Rule = "Domain, Private and Public profiles all on" }
     @{ Name = "Windows Defender";     Match = "Windows Defender";     Severity = "Critical"; Rule = "Real-time protection on, definitions 7 days old or newer" }
     @{ Name = "BitLocker";            Match = "BitLocker*";           Severity = "Critical"; Rule = "BitLocker protection on for C:" }
-    @{ Name = "Disk Space";           Match = "Disk Space*";          Severity = "High";     Rule = "At least 15% free on each local drive" }
+    @{ Name = "Disk Space";           Match = "Disk Space*";          Severity = "High";     Rule = "At least 15% free on every local drive; each drive gets its own row, e.g. Disk Space (C:)" }
     @{ Name = "Critical Services";    Match = "Critical Services";    Severity = "High";     Rule = "Defender, Firewall, Event Log, DNS Client and BFE running" }
     @{ Name = "Network Connectivity"; Match = "Network Connectivity"; Severity = "High";     Rule = "DNS resolves and the internet is reachable" }
     @{ Name = "System Uptime";        Match = "System Uptime";        Severity = "Medium";   Rule = "Restarted within the last 14 days" }
@@ -71,6 +71,7 @@ $fleet = foreach ($f in $files) {
 
     [PSCustomObject]@{
         Hostname  = [string]$d.Hostname
+        RealScan  = [bool]$d.RealScan   # true for a device scanned by HealthCheck.ps1 on real hardware
         Timestamp = [string]$ts
         OS        = $os
         State     = $state
@@ -147,6 +148,7 @@ main{padding:22px 28px 30px;max-width:1500px;margin:0 auto}
 .empty{color:var(--muted);padding:8px 0}
 [hidden]{display:none!important}
 .sev-Info{background:#8a96a8}
+.real{display:inline-block;margin-left:8px;font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:1px 6px;border-radius:4px;color:var(--accent);border:1px solid var(--accent);vertical-align:1px}
 table.plain{min-width:0}
 .static{margin-bottom:16px}
 .static p{margin:0 0 14px}
@@ -212,7 +214,7 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
 </section>
 {{BASELINE}}
 <footer>
-<b>Scoring:</b> a device is Unhealthy if any check fails, Unknown if any check could not be read, otherwise Healthy. Risk score adds each failed check's severity weight (Critical 10, High 5, Medium 2); a check that could not be read counts half.
+<b>Scoring:</b> a device is Unhealthy if any check fails, Unknown if any check could not be read, otherwise Healthy. Unhealthy takes priority over Unknown, so a device with both a failure and an unreadable check counts as Unhealthy. Risk score adds each failed check's severity weight (Critical 10, High 5, Medium 2); a check that could not be read counts half.
 </footer>
 </main>
 '@
@@ -253,6 +255,7 @@ $app = @'
       if (c.Status === 'UNKNOWN') { unknowns++; }
     });
   });
+  var realCount = devs.filter(function (d) { return d.RealScan; }).length;
   var compliance = total ? Math.round(states.Healthy / total * 100) : 0;
   var passRate = evaluated ? Math.round(passed / evaluated * 100) : 0;
 
@@ -295,7 +298,7 @@ $app = @'
   el('kpis').innerHTML =
     '<div class="panel"><h2>Device compliance</h2><div class="ringcard">' + ring + '<div class="legend">' +
     leg('Healthy', 'var(--pass)') + leg('Unhealthy', 'var(--fail)') + leg('Unknown', 'var(--unk)') + '</div></div></div>' +
-    kpi('', 'Devices reporting', total, 'from ' + esc(data.Source)) +
+    kpi('', 'Devices reporting', total, realCount ? (realCount + ' real scan, ' + (total - realCount) + ' simulated') : ('from ' + esc(data.Source))) +
     kpi(passRate >= 90 ? 'good' : (passRate >= 75 ? 'warn' : 'bad'), 'Check pass rate', passRate + '%', passed + ' of ' + evaluated + ' checks passed') +
     kpi(critical ? 'bad' : 'good', 'Critical findings', critical, 'failed patch or security controls') +
     kpi(unknowns ? 'warn' : 'good', 'Unknown readings', unknowns, 'checks that could not be read');
@@ -340,13 +343,13 @@ $app = @'
     bad.sort(function (a, b) { return SEVS.indexOf(a.Severity) - SEVS.indexOf(b.Severity); });
     var finds = bad.length ? bad.map(function (c) { return '<span class="chip ' + (c.Status === 'FAIL' ? 'f' : 'u') + '">' + esc(c.Check) + '</span>'; }).join(' ') : '<span class="ts">None</span>';
     var rc = d.Risk >= 10 ? 'var(--fail)' : d.Risk > 0 ? 'var(--unk)' : 'var(--pass)';
-    var text = (d.Hostname + ' ' + d.OS + ' ' + bad.map(function (c) { return c.Check; }).join(' ')).toLowerCase();
+    var text = (d.Hostname + (d.RealScan ? ' real scan' : '') + ' ' + d.OS + ' ' + bad.map(function (c) { return c.Check; }).join(' ')).toLowerCase();
     var detail = d.Checks.map(function (c) {
       return '<tr><td>' + esc(c.Check) + '</td><td>' + (c.Severity === 'Info' ? '<span class="ts">Info</span>' : '<span class="pill sev-' + c.Severity + '">' + c.Severity + '</span>') +
         '</td><td><span class="pill st-' + esc(c.Status) + '">' + esc(c.Status) + '</span></td><td>' + esc(c.Result) + '</td></tr>';
     }).join('');
     return '<tr class="dev" tabindex="0" aria-expanded="false" data-i="' + i + '" data-state="' + esc(d.State) + '" data-text="' + esc(text) + '">' +
-      '<td><span class="caret">&#9656;</span>' + esc(d.Hostname) + '</td>' +
+      '<td><span class="caret">&#9656;</span>' + esc(d.Hostname) + (d.RealScan ? '<span class="real" title="Scanned by HealthCheck.ps1 on real hardware">Real scan</span>' : '') + '</td>' +
       '<td><span class="pill st-' + esc(d.State) + '">' + esc(d.State) + '</span></td>' +
       '<td class="os">' + esc(d.OS || 'Not reported') + '</td>' +
       '<td><div class="risk"><div class="rb"><i style="width:' + Math.min(100, d.Risk / maxRisk * 100) + '%;background:' + rc + '"></i></div>' + d.Risk + '</div></td>' +
@@ -424,7 +427,8 @@ $deviceRows = foreach ($d in ($fleet | Sort-Object @{ Expression = "Risk"; Desce
     $finds = @($d.Checks | Where-Object { $_.Status -eq "FAIL" -or $_.Status -eq "UNKNOWN" } |
         ForEach-Object { Enc "$($_.Check) ($($_.Status), $($_.Severity)): $($_.Result)" })
     $findText = if ($finds.Count) { $finds -join "<br>" } else { "None" }
-    "<tr><td>$(Enc $d.Hostname)</td><td><span class=`"pill st-$($d.State)`">$($d.State)</span></td><td>$(Enc $d.OS)</td><td>$($d.Risk)</td><td>$findText</td><td>$(Enc ($d.Timestamp -replace 'T', ' '))</td></tr>"
+    $tag = if ($d.RealScan) { ' <span class="real">Real scan</span>' } else { "" }
+    "<tr><td>$(Enc $d.Hostname)$tag</td><td><span class=`"pill st-$($d.State)`">$($d.State)</span></td><td>$(Enc $d.OS)</td><td>$($d.Risk)</td><td>$findText</td><td>$(Enc ($d.Timestamp -replace 'T', ' '))</td></tr>"
 }
 
 $static = @"

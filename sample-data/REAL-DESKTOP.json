@@ -1,0 +1,57 @@
+﻿{
+    "Hostname":  "REAL-DESKTOP",
+    "Timestamp":  "2026-11-27T18:39:25",
+    "Checks":  [
+                   {
+                       "Check":  "Operating System",
+                       "Result":  "Microsoft Windows 11 Pro (build 26300), last restart 11/27/2026 12:18:26",
+                       "Status":  "INFO"
+                   },
+                   {
+                       "Check":  "Last Windows Update",
+                       "Result":  "KB5132057 installed 2 days ago",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Disk Space (C:)",
+                       "Result":  "25.6 GB free (1.4%)",
+                       "Status":  "FAIL"
+                   },
+                   {
+                       "Check":  "Windows Firewall",
+                       "Result":  "Domain: On, Private: On, Public: On",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Windows Defender",
+                       "Result":  "Real-time protection On, definitions 0 days old",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "BitLocker (C:)",
+                       "Result":  "Protection Off, 0% encrypted",
+                       "Status":  "FAIL"
+                   },
+                   {
+                       "Check":  "System Uptime",
+                       "Result":  "0 days since last restart",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Critical Services",
+                       "Result":  "All 5 running",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "System Errors (24h)",
+                       "Result":  "6 critical or error events",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Network Connectivity",
+                       "Result":  "DNS OK, Internet OK",
+                       "Status":  "PASS"
+                   }
+               ],
+    "RealScan":  true
+}
