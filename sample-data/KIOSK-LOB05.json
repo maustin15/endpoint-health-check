@@ -1,0 +1,56 @@
+﻿{
+    "Hostname":  "KIOSK-LOB05",
+    "Timestamp":  "2026-11-27T17:42:25",
+    "Checks":  [
+                   {
+                       "Check":  "Operating System",
+                       "Result":  "Simulated",
+                       "Status":  "INFO"
+                   },
+                   {
+                       "Check":  "Last Windows Update",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Disk Space (C:)",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Windows Firewall",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Windows Defender",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "BitLocker (C:)",
+                       "Result":  "Simulated",
+                       "Status":  "UNKNOWN"
+                   },
+                   {
+                       "Check":  "System Uptime",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Critical Services",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "System Errors (24h)",
+                       "Result":  "Simulated",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Network Connectivity",
+                       "Result":  "Simulated",
+                       "Status":  "FAIL"
+                   }
+               ]
+}
