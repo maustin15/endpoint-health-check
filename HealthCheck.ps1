@@ -73,5 +73,41 @@ try {
         Status = "UNKNOWN"
     }
 }
+# Check 7: Uptime (FAIL if not restarted in 14+ days, since updates often need a restart)
+$uptimeDays = (New-TimeSpan -Start $os.LastBootUpTime -End (Get-Date)).Days
+$results += [PSCustomObject]@{
+    Check  = "System Uptime"
+    Result = "$uptimeDays days since last restart"
+    Status = if ($uptimeDays -lt 14) { "PASS" } else { "FAIL" }
+}
 
+# Check 8: Critical services (FAIL if any are not running)
+$criticalServices = @("WinDefend", "mpssvc", "EventLog", "Dnscache", "BFE")
+$stopped = foreach ($name in $criticalServices) {
+    $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if (-not $svc -or $svc.Status -ne "Running") { $name }
+}
+$results += [PSCustomObject]@{
+    Check  = "Critical Services"
+    Result = if ($stopped) { "Not running: $($stopped -join ', ')" } else { "All $($criticalServices.Count) running" }
+    Status = if ($stopped) { "FAIL" } else { "PASS" }
+}
+
+# Check 9: System event log errors in the last 24 hours (FAIL if more than 10)
+$errors = Get-WinEvent -FilterHashtable @{ LogName = "System"; Level = 1, 2; StartTime = (Get-Date).AddHours(-24) } -ErrorAction SilentlyContinue
+$errorCount = @($errors).Count
+$results += [PSCustomObject]@{
+    Check  = "System Errors (24h)"
+    Result = "$errorCount critical or error events"
+    Status = if ($errorCount -le 10) { "PASS" } else { "FAIL" }
+}
+
+# Check 10: Network connectivity (FAIL if DNS or internet is down)
+$dnsOk = [bool](Resolve-DnsName "microsoft.com" -ErrorAction SilentlyContinue)
+$pingOk = Test-Connection -ComputerName "8.8.8.8" -Count 2 -Quiet
+$results += [PSCustomObject]@{
+    Check  = "Network Connectivity"
+    Result = "DNS $(if ($dnsOk) { 'OK' } else { 'Failed' }), Internet $(if ($pingOk) { 'OK' } else { 'Failed' })"
+    Status = if ($dnsOk -and $pingOk) { "PASS" } else { "FAIL" }
+}
 $results | Format-Table -AutoSize -Wrap
