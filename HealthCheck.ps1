@@ -111,3 +111,13 @@ $results += [PSCustomObject]@{
     Status = if ($dnsOk -and $pingOk) { "PASS" } else { "FAIL" }
 }
 $results | Format-Table -AutoSize -Wrap
+# Save results as JSON for the fleet dashboard
+$outDir = Join-Path $PSScriptRoot "output"
+New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+$report = [PSCustomObject]@{
+    Hostname  = $env:COMPUTERNAME
+    Timestamp = (Get-Date).ToString("s")
+    Checks    = $results
+}
+$report | ConvertTo-Json -Depth 3 | Out-File (Join-Path $outDir "$env:COMPUTERNAME.json") -Encoding utf8
+Write-Host "Saved results to $outDir"
