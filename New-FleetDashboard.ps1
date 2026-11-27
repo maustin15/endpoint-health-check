@@ -92,9 +92,14 @@ $head = @'
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Endpoint Health Console</title>
+<script>try{var t=localStorage.getItem('ehc-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
 <style>
 :root{--bg:#eef1f5;--panel:#fff;--ink:#1c2533;--muted:#647083;--line:#e2e6ec;--head:#0e1a2b;--head2:#16263d;
---pass:#1f9d61;--fail:#d9453b;--unk:#e3a008;--accent:#2f6fde;--crit:#b4232c;--high:#d9711c;--med:#5b6b82}
+--pass:#1f9d61;--fail:#d9453b;--unk:#e3a008;--accent:#2f6fde;--crit:#b4232c;--high:#d9711c;--med:#5b6b82;
+--panel2:#f7f9fc;--ink2:#34425a;--soft:#eef2f8;--soft-line:#dbe2ec;--seg-on:var(--head2);--chipf-bg:#fdecea;--chipf-line:#f6c9c4;--chipf-ink:#962a22;--chipu-bg:#fff6dc;--chipu-line:#f3e0a3;--chipu-ink:#7a5800;color-scheme:light}
+/* Dark theme: follows the system setting unless Light is picked, or forced by picking Dark */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1220;--panel:#131c2b;--panel2:#18233a;--ink:#e3e8f0;--ink2:#c3cddc;--muted:#8e9bb0;--line:#26324a;--soft:#1c2840;--soft-line:#2c3a55;--seg-on:var(--accent);--pass:#2fb573;--fail:#e5574d;--chipf-bg:#3a1d1f;--chipf-line:#6b2b2b;--chipf-ink:#f3a59d;--chipu-bg:#3a2f12;--chipu-line:#6b5420;--chipu-ink:#f0cf73;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0b1220;--panel:#131c2b;--panel2:#18233a;--ink:#e3e8f0;--ink2:#c3cddc;--muted:#8e9bb0;--line:#26324a;--soft:#1c2840;--soft-line:#2c3a55;--seg-on:var(--accent);--pass:#2fb573;--fail:#e5574d;--chipf-bg:#3a1d1f;--chipf-line:#6b2b2b;--chipf-ink:#f3a59d;--chipu-bg:#3a2f12;--chipu-line:#6b5420;--chipu-ink:#f0cf73;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif}
 header{background:linear-gradient(90deg,var(--head),var(--head2));color:#fff;padding:0 28px;height:60px;display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--accent)}
@@ -132,12 +137,12 @@ main{padding:22px 28px 30px;max-width:1500px;margin:0 auto}
 .issues{list-style:none;margin:0;padding:0}
 .issues li{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
 .issues li:last-child{border-bottom:0}
-.issues .rank{width:24px;height:24px;border-radius:6px;background:#eef2f8;color:var(--muted);font-weight:700;display:grid;place-items:center;font-size:12px}
+.issues .rank{width:24px;height:24px;border-radius:6px;background:var(--soft);color:var(--muted);font-weight:700;display:grid;place-items:center;font-size:12px}
 .issues .t{font-weight:600}
 .issues .hosts{margin-top:4px;display:flex;flex-wrap:wrap;gap:5px}
-.chip{font-size:11px;padding:1px 7px;border-radius:5px;background:#eef2f8;color:#34425a;border:1px solid #dbe2ec;white-space:nowrap}
-.chip.f{background:#fdecea;border-color:#f6c9c4;color:#962a22}
-.chip.u{background:#fff6dc;border-color:#f3e0a3;color:#7a5800}
+.chip{font-size:11px;padding:1px 7px;border-radius:5px;background:var(--soft);color:var(--ink2);border:1px solid var(--soft-line);white-space:nowrap}
+.chip.f{background:var(--chipf-bg);border-color:var(--chipf-line);color:var(--chipf-ink)}
+.chip.u{background:var(--chipu-bg);border-color:var(--chipu-line);color:var(--chipu-ink)}
 .issues .cnt{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
 .empty{color:var(--muted);padding:8px 0}
 [hidden]{display:none!important}
@@ -150,16 +155,16 @@ table.plain{min-width:0}
 .toolbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 .toolbar h2{margin:0 auto 0 0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.seg button{border:0;background:#fff;padding:6px 12px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;border-right:1px solid var(--line)}
+.seg button{border:0;background:var(--panel);padding:6px 12px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;border-right:1px solid var(--line)}
 .seg button:last-child{border-right:0}
-.seg button.on{background:var(--head2);color:#fff}
-input[type=search]{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;width:220px}
+.seg button.on{background:var(--seg-on);color:#fff}
+input[type=search]{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;width:220px}
 .tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:980px}
 th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
 td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
 tr.dev{cursor:pointer}
-tr.dev:hover td{background:#f7f9fc}
+tr.dev:hover td{background:var(--panel2)}
 tr.dev:focus{outline:2px solid var(--accent);outline-offset:-2px}
 tr.dev td:first-child{font-weight:600;white-space:nowrap}
 .caret{display:inline-block;width:14px;color:var(--muted);transition:transform .15s}
@@ -169,13 +174,16 @@ tr.open .caret{transform:rotate(90deg)}
 .risk{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;font-weight:600}
 .risk .rb{width:60px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .risk .rb i{display:block;height:100%}
-.os{color:#34425a;font-size:13px}
+.os{color:var(--ink2);font-size:13px}
 .ts{font-size:12px;color:var(--muted);white-space:nowrap}
-tr.detail>td{background:#f7f9fc;padding:4px 16px 16px 34px}
-.dtable{min-width:0;background:#fff;border:1px solid var(--line);border-radius:8px}
+tr.detail>td{background:var(--panel2);padding:4px 16px 16px 34px}
+.dtable{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px}
 .dtable td,.dtable th{padding:7px 10px;font-size:13px}
 .dtable tr:last-child td{border-bottom:0}
 footer{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
+.theme{display:inline-flex;border:1px solid #2a3b57;border-radius:8px;overflow:hidden;margin-left:6px}
+.theme button{border:0;background:transparent;color:#9fb0c8;font:inherit;font-size:12px;padding:5px 10px;cursor:pointer}
+.theme button.on{background:var(--accent);color:#fff}
 @media (max-width:1100px){.kpis{grid-template-columns:1fr 1fr}.ringcard{grid-column:1/-1}.grid2{grid-template-columns:1fr}}
 @media (max-width:640px){header{height:auto;flex-wrap:wrap;padding:12px 16px}header .meta{margin-left:0;flex-wrap:wrap;gap:10px}main{padding:16px}.kpis{grid-template-columns:1fr}.crow{grid-template-columns:120px 1fr 70px}input[type=search]{width:100%}}
 </style></head>
@@ -183,7 +191,7 @@ footer{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
 <header>
 <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 5v8c0 7.5-5.1 13.4-12 15-6.9-1.6-12-7.5-12-15V7z" fill="#2f6fde"/><path d="M10 16.5l4 4 8-9" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <div><h1>Endpoint Health Console</h1><div class="sub">Windows fleet compliance &middot; patching, hardening, monitoring</div></div>
-<div class="meta">{{META}}</div>
+<div class="meta">{{META}}<div class="theme" id="theme" role="group" aria-label="Color theme" data-js hidden><button type="button" data-t="light">Light</button><button type="button" data-t="dark">Dark</button><button type="button" data-t="system">System</button></div></div>
 </header>
 <main>
 {{STATIC}}
@@ -249,6 +257,21 @@ $app = @'
   var passRate = evaluated ? Math.round(passed / evaluated * 100) : 0;
 
   // JavaScript is running: remove the plain-HTML report and show the interactive console
+  // Theme switch: Light, Dark, or System (follows the OS setting); the choice is remembered in this browser
+  function setTheme(t) {
+    if (t === 'light' || t === 'dark') { document.documentElement.setAttribute('data-theme', t); }
+    else { t = 'system'; document.documentElement.removeAttribute('data-theme'); }
+    try { localStorage.setItem('ehc-theme', t); } catch (e) {}
+    Array.prototype.forEach.call(el('theme').children, function (b) {
+      var on = b.getAttribute('data-t') === t;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  setTheme(document.documentElement.getAttribute('data-theme') || 'system');
+  el('theme').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (b) { setTheme(b.getAttribute('data-t')); }
+  });
+
   var staticReport = el('static-report');
   if (staticReport) { staticReport.parentNode.removeChild(staticReport); }
   Array.prototype.forEach.call(document.querySelectorAll('[data-js]'), function (n) { n.hidden = false; });
