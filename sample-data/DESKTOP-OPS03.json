@@ -1,55 +1,55 @@
 ﻿{
     "Hostname":  "DESKTOP-OPS03",
-    "Timestamp":  "2026-11-27T17:42:25",
+    "Timestamp":  "2026-11-27T17:51:16",
     "Checks":  [
                    {
                        "Check":  "Operating System",
-                       "Result":  "Simulated",
+                       "Result":  "Microsoft Windows 10 Enterprise (build 19045), last restart 10/20/2026 15:00:16",
                        "Status":  "INFO"
                    },
                    {
                        "Check":  "Last Windows Update",
-                       "Result":  "Simulated",
+                       "Result":  "KB5046617 installed 9 days ago",
                        "Status":  "PASS"
                    },
                    {
                        "Check":  "Disk Space (C:)",
-                       "Result":  "Simulated",
+                       "Result":  "8.2 GB free (3.4%)",
                        "Status":  "FAIL"
                    },
                    {
                        "Check":  "Windows Firewall",
-                       "Result":  "Simulated",
+                       "Result":  "Domain: On, Private: On, Public: On",
                        "Status":  "PASS"
                    },
                    {
                        "Check":  "Windows Defender",
-                       "Result":  "Simulated",
+                       "Result":  "Real-time protection On, definitions 0 days old",
                        "Status":  "PASS"
                    },
                    {
                        "Check":  "BitLocker (C:)",
-                       "Result":  "Simulated",
+                       "Result":  "Protection On, 100% encrypted",
                        "Status":  "PASS"
                    },
                    {
                        "Check":  "System Uptime",
-                       "Result":  "Simulated",
+                       "Result":  "38 days since last restart",
                        "Status":  "FAIL"
                    },
                    {
                        "Check":  "Critical Services",
-                       "Result":  "Simulated",
+                       "Result":  "All 5 running",
                        "Status":  "PASS"
                    },
                    {
                        "Check":  "System Errors (24h)",
-                       "Result":  "Simulated",
+                       "Result":  "3 critical or error events",
                        "Status":  "PASS"
                    },
                    {
                        "Check":  "Network Connectivity",
-                       "Result":  "Simulated",
+                       "Result":  "DNS OK, Internet OK",
                        "Status":  "PASS"
                    }
                ]

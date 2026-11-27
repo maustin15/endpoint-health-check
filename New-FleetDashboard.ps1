@@ -1,52 +1,368 @@
-# Builds an HTML fleet compliance dashboard from device JSON files
+# Builds an enterprise-style HTML fleet compliance dashboard from device JSON files
+# v2: severity-weighted checks, compliance ring, top issues, filterable device table
+# Output is one self-contained HTML file (no internet or external libraries needed)
+# Usage: .\New-FleetDashboard.ps1 [-DataPath <folder of device JSON>] [-OutFile <html path>]
 param(
-    [string]$DataPath = (Join-Path $PSScriptRoot "sample-data"),
-    [string]$OutFile  = (Join-Path $PSScriptRoot "dashboard.html")
+    [string]$DataPath,
+    [string]$OutFile
 )
-$devices = @(Get-ChildItem $DataPath -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
+# Default to the script's folder; fall back to the current folder when $PSScriptRoot is empty (e.g. compiled to .exe)
+$root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+if (-not $DataPath) { $DataPath = Join-Path $root "sample-data" }
+if (-not $OutFile)  { $OutFile  = Join-Path $root "dashboard.html" }
 
-$healthy = 0; $unhealthy = 0; $unknown = 0
-$rows = foreach ($d in $devices) {
-    $s = @($d.Checks | ForEach-Object { $_.Status })
-    if ($s -contains "FAIL") { $state = "Unhealthy"; $unhealthy++ }
-    elseif ($s -contains "UNKNOWN") { $state = "Unknown"; $unknown++ }
-    else { $state = "Healthy"; $healthy++ }
-    $issues = ($d.Checks | Where-Object { $_.Status -in "FAIL","UNKNOWN" } | ForEach-Object { "$($_.Check) ($($_.Status))" }) -join ", "
-    if (-not $issues) { $issues = "None" }
-    "<tr><td>$($d.Hostname)</td><td class='$state'>$state</td><td>$issues</td><td>$($d.Timestamp)</td></tr>"
+# Severity says how much a failed check matters. Security controls are Critical.
+function Get-Severity([string]$Check) {
+    switch -Wildcard ($Check) {
+        "Last Windows Update"  { return "Critical" }
+        "Windows Firewall"     { return "Critical" }
+        "Windows Defender"     { return "Critical" }
+        "BitLocker*"           { return "Critical" }
+        "Disk Space*"          { return "High" }
+        "Critical Services"    { return "High" }
+        "Network Connectivity" { return "High" }
+        "Operating System"     { return "Info" }
+        default                { return "Medium" }
+    }
+}
+$weight = @{ Critical = 10; High = 5; Medium = 2; Info = 0 }
+
+# Windows PowerShell 5.1 quirk: without this, ConvertTo-Json can write arrays as {value, Count}
+Remove-TypeData System.Array -ErrorAction SilentlyContinue
+
+$files = @(Get-ChildItem -Path $DataPath -Filter *.json -ErrorAction SilentlyContinue)
+if ($files.Count -eq 0) { Write-Error "No device JSON files found in $DataPath"; return }
+
+$fleet = foreach ($f in $files) {
+    $d = Get-Content $f.FullName -Raw | ConvertFrom-Json
+    $checks = @(foreach ($c in @($d.Checks)) {
+        [PSCustomObject]@{
+            Check    = [string]$c.Check
+            Result   = [string]$c.Result
+            Status   = [string]$c.Status
+            Severity = Get-Severity $c.Check
+        }
+    })
+
+    # Device state: any FAIL = Unhealthy, else any UNKNOWN = Unknown, else Healthy
+    $statuses = @($checks | ForEach-Object { $_.Status })
+    if ($statuses -contains "FAIL") { $state = "Unhealthy" }
+    elseif ($statuses -contains "UNKNOWN") { $state = "Unknown" }
+    else { $state = "Healthy" }
+
+    # Risk score: full weight for a failed check, half weight for one we could not read
+    $risk = 0
+    foreach ($c in $checks) {
+        if ($c.Status -eq "FAIL") { $risk += $weight[$c.Severity] }
+        elseif ($c.Status -eq "UNKNOWN") { $risk += [math]::Ceiling($weight[$c.Severity] / 2) }
+    }
+
+    # Inventory: OS caption and build come from the Operating System check
+    $osCheck = $checks | Where-Object { $_.Check -eq "Operating System" } | Select-Object -First 1
+    $os = if ($osCheck) { ($osCheck.Result -split ', last restart')[0] } else { "" }
+
+    $ts = $d.Timestamp
+    if ($ts -is [datetime]) { $ts = $ts.ToString("s") }
+
+    [PSCustomObject]@{
+        Hostname  = [string]$d.Hostname
+        Timestamp = [string]$ts
+        OS        = $os
+        State     = $state
+        Risk      = [int]$risk
+        Checks    = $checks
+    }
 }
 
-$checkNames = $devices[0].Checks | Where-Object { $_.Status -ne "INFO" } | ForEach-Object { $_.Check }
-$checkRows = foreach ($c in $checkNames) {
-    $pass = @($devices | Where-Object { ($_.Checks | Where-Object Check -eq $c).Status -eq "PASS" }).Count
-    $pct = [math]::Round($pass / $devices.Count * 100)
-    "<tr><td>$c</td><td>$pass / $($devices.Count)</td><td><div class='bar'><div style='width:$pct%'></div></div> $pct%</td></tr>"
+# Hand the results to the page as JSON; the page draws the charts and handles filtering
+$payload = [PSCustomObject]@{
+    Generated = (Get-Date).ToString("yyyy-MM-dd HH:mm")
+    Source    = Split-Path $DataPath -Leaf
+    Devices   = @($fleet)
 }
+$json = (ConvertTo-Json -InputObject $payload -Depth 5 -Compress) -replace '</', '<\/'
 
-$total = $devices.Count
-$compliance = [math]::Round($healthy / $total * 100)
-$html = @"
-<!DOCTYPE html><html><head><meta charset="utf-8"><title>Fleet Health</title>
+$head = @'
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endpoint Health Console</title>
 <style>
-body{font-family:Segoe UI,Arial;margin:30px;background:#f4f6f8;color:#222}
-.cards{display:flex;gap:16px;margin-bottom:24px}
-.card{background:#fff;padding:16px 24px;border-radius:8px;box-shadow:0 1px 3px #0002}
-.card b{display:block;font-size:32px}
-table{border-collapse:collapse;width:100%;background:#fff;margin-bottom:24px}
-th,td{padding:8px 12px;border-bottom:1px solid #ddd;text-align:left}
-.Healthy{color:#1a7f37;font-weight:bold}.Unhealthy{color:#c62828;font-weight:bold}.Unknown{color:#b26a00;font-weight:bold}
-.bar{display:inline-block;width:150px;height:10px;background:#eee}.bar div{height:10px;background:#1a7f37}
-</style></head><body>
-<h1>Endpoint Fleet Health</h1><p>Generated $(Get-Date -Format "yyyy-MM-dd HH:mm") from $total devices</p>
-<div class="cards">
-<div class="card">Compliance<b>$compliance%</b></div>
-<div class="card">Healthy<b class="Healthy">$healthy</b></div>
-<div class="card">Unhealthy<b class="Unhealthy">$unhealthy</b></div>
-<div class="card">Unknown<b class="Unknown">$unknown</b></div>
+:root{--bg:#eef1f5;--panel:#fff;--ink:#1c2533;--muted:#647083;--line:#e2e6ec;--head:#0e1a2b;--head2:#16263d;
+--pass:#1f9d61;--fail:#d9453b;--unk:#e3a008;--accent:#2f6fde;--crit:#b4232c;--high:#d9711c;--med:#5b6b82}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif}
+header{background:linear-gradient(90deg,var(--head),var(--head2));color:#fff;padding:0 28px;height:60px;display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--accent)}
+header .logo{width:30px;height:30px}
+header h1{font-size:17px;font-weight:600;margin:0;letter-spacing:.2px}
+header .sub{color:#9fb0c8;font-size:12px;margin-left:2px}
+header .meta{margin-left:auto;display:flex;gap:22px;font-size:12px;color:#9fb0c8}
+header .meta b{color:#fff;font-weight:600;margin-left:4px}
+main{padding:22px 28px 30px;max-width:1500px;margin:0 auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:0 0 14px;font-weight:600}
+.kpis{display:grid;grid-template-columns:1.6fr repeat(4,1fr);gap:16px;margin-bottom:16px}
+.ringcard{display:flex;align-items:center;gap:22px}
+.ring{width:132px;height:132px;flex:none}
+.ring .pct{font-size:26px;font-weight:700;fill:var(--ink)}
+.ring .lbl{font-size:10px;fill:var(--muted);letter-spacing:.6px}
+.legend{display:grid;gap:8px;font-size:13px}
+.legend span.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.legend b{display:inline-block;min-width:22px}
+.kpi .v{font-size:30px;font-weight:700;margin-top:4px}
+.kpi .s{color:var(--muted);font-size:12px}
+.kpi.bad .v{color:var(--fail)} .kpi.warn .v{color:#b37d00} .kpi.good .v{color:var(--pass)}
+.grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-bottom:16px}
+.sevgroup{margin-bottom:12px}
+.sevhead{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:4px 0 6px}
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;color:#fff;white-space:nowrap}
+.sev-Critical{background:var(--crit)} .sev-High{background:var(--high)} .sev-Medium{background:var(--med)}
+.st-PASS,.st-Healthy{background:var(--pass)} .st-FAIL,.st-Unhealthy{background:var(--fail)} .st-UNKNOWN,.st-Unknown{background:var(--unk);color:#3b2a00} .st-INFO{background:#8a96a8}
+.crow{display:grid;grid-template-columns:190px 1fr 92px;align-items:center;gap:12px;padding:5px 0}
+.crow .name{font-size:13px}
+.sbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}
+.sbar i{display:block;height:100%}
+.crow .num{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.crow .num b{color:var(--ink);font-size:13px}
+.issues{list-style:none;margin:0;padding:0}
+.issues li{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.issues li:last-child{border-bottom:0}
+.issues .rank{width:24px;height:24px;border-radius:6px;background:#eef2f8;color:var(--muted);font-weight:700;display:grid;place-items:center;font-size:12px}
+.issues .t{font-weight:600}
+.issues .hosts{margin-top:4px;display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11px;padding:1px 7px;border-radius:5px;background:#eef2f8;color:#34425a;border:1px solid #dbe2ec;white-space:nowrap}
+.chip.f{background:#fdecea;border-color:#f6c9c4;color:#962a22}
+.chip.u{background:#fff6dc;border-color:#f3e0a3;color:#7a5800}
+.issues .cnt{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
+.empty{color:var(--muted);padding:8px 0}
+.toolbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.toolbar h2{margin:0 auto 0 0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:6px 12px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--head2);color:#fff}
+input[type=search]{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;width:220px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:980px}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.dev{cursor:pointer}
+tr.dev:hover td{background:#f7f9fc}
+tr.dev:focus{outline:2px solid var(--accent);outline-offset:-2px}
+tr.dev td:first-child{font-weight:600;white-space:nowrap}
+.caret{display:inline-block;width:14px;color:var(--muted);transition:transform .15s}
+tr.open .caret{transform:rotate(90deg)}
+.strip{display:flex;gap:3px}
+.strip i{width:12px;height:18px;border-radius:3px;display:block}
+.risk{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;font-weight:600}
+.risk .rb{width:60px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.risk .rb i{display:block;height:100%}
+.os{color:#34425a;font-size:13px}
+.ts{font-size:12px;color:var(--muted);white-space:nowrap}
+tr.detail>td{background:#f7f9fc;padding:4px 16px 16px 34px}
+.dtable{min-width:0;background:#fff;border:1px solid var(--line);border-radius:8px}
+.dtable td,.dtable th{padding:7px 10px;font-size:13px}
+.dtable tr:last-child td{border-bottom:0}
+footer{color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6}
+@media (max-width:1100px){.kpis{grid-template-columns:1fr 1fr}.ringcard{grid-column:1/-1}.grid2{grid-template-columns:1fr}}
+@media (max-width:640px){header{height:auto;flex-wrap:wrap;padding:12px 16px}header .meta{margin-left:0;flex-wrap:wrap;gap:10px}main{padding:16px}.kpis{grid-template-columns:1fr}.crow{grid-template-columns:120px 1fr 70px}input[type=search]{width:100%}}
+</style></head>
+<body>
+<header>
+<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 5v8c0 7.5-5.1 13.4-12 15-6.9-1.6-12-7.5-12-15V7z" fill="#2f6fde"/><path d="M10 16.5l4 4 8-9" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div><h1>Endpoint Health Console</h1><div class="sub">Windows fleet compliance &middot; patching, hardening, monitoring</div></div>
+<div class="meta" id="meta"></div>
+</header>
+<main>
+<section class="kpis" id="kpis"></section>
+<section class="grid2">
+<div class="panel"><h2>Compliance by check</h2><div id="bychecks"></div></div>
+<div class="panel"><h2>Top issues</h2><ul class="issues" id="issues"></ul></div>
+</section>
+<section class="panel">
+<div class="toolbar">
+<h2>Devices</h2>
+<div class="seg" id="filters"></div>
+<input type="search" id="q" placeholder="Search device, OS or finding">
 </div>
-<h2>Compliance by check</h2><table><tr><th>Check</th><th>Passing</th><th>Rate</th></tr>$($checkRows -join "")</table>
-<h2>Devices</h2><table><tr><th>Device</th><th>State</th><th>Issues</th><th>Last report</th></tr>$($rows -join "")</table>
+<div class="tablewrap"><table>
+<thead><tr><th>Device</th><th>State</th><th>Operating system</th><th>Risk</th><th>Checks</th><th>Findings</th><th>Last report</th></tr></thead>
+<tbody id="devrows"></tbody></table></div>
+</section>
+<footer>
+<b>Baseline:</b> patches installed within 30 days &middot; at least 15% free disk &middot; firewall on for all profiles &middot; Defender real-time on with definitions 7 days old or newer &middot; BitLocker on C: &middot; restarted within 14 days &middot; critical services running &middot; 10 or fewer system errors in 24h &middot; DNS and internet reachable.<br>
+<b>Scoring:</b> a device is Unhealthy if any check fails, Unknown if any check could not be read, otherwise Healthy. Risk score weights failures by severity (Critical 10, High 5, Medium 2); an unreadable check counts half.
+</footer>
+</main>
+'@
+
+$app = @'
+<script>
+(function () {
+  var data = JSON.parse(document.getElementById('fleet-data').textContent);
+  function arr(x) { return Array.isArray(x) ? x : (x && Array.isArray(x.value)) ? x.value : (x ? [x] : []); }
+  var devs = arr(data.Devices);
+  var SEVS = ['Critical', 'High', 'Medium'];
+  var COLOR = { PASS: 'var(--pass)', FAIL: 'var(--fail)', UNKNOWN: 'var(--unk)' };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function el(id) { return document.getElementById(id); }
+  function scored(c) { return c.Severity !== 'Info' && c.Status !== 'INFO'; }
+  function fmtTime(ts) { return String(ts || '').replace('T', ' ').slice(0, 16); }
+
+  devs.forEach(function (d) { d.Checks = arr(d.Checks); });
+
+  // Roll up the fleet
+  var total = devs.length;
+  var states = { Healthy: 0, Unhealthy: 0, Unknown: 0 };
+  var order = [], stats = {}, evaluated = 0, passed = 0, critical = 0, unknowns = 0;
+  devs.forEach(function (d) {
+    states[d.State] = (states[d.State] || 0) + 1;
+    d.Checks.forEach(function (c) {
+      if (!scored(c)) { return; }
+      if (!stats[c.Check]) { stats[c.Check] = { name: c.Check, sev: c.Severity, PASS: 0, FAIL: 0, UNKNOWN: 0, n: 0, hosts: [] }; order.push(c.Check); }
+      var s = stats[c.Check];
+      s.n++; s[c.Status] = (s[c.Status] || 0) + 1; evaluated++;
+      if (c.Status === 'PASS') { passed++; }
+      if (c.Status === 'FAIL' || c.Status === 'UNKNOWN') { s.hosts.push({ h: d.Hostname, st: c.Status }); }
+      if (c.Status === 'FAIL' && c.Severity === 'Critical') { critical++; }
+      if (c.Status === 'UNKNOWN') { unknowns++; }
+    });
+  });
+  var compliance = total ? Math.round(states.Healthy / total * 100) : 0;
+  var passRate = evaluated ? Math.round(passed / evaluated * 100) : 0;
+
+  el('meta').innerHTML =
+    '<span>Devices<b>' + total + '</b></span>' +
+    '<span>Source<b>' + esc(data.Source) + '</b></span>' +
+    '<span>Generated<b>' + esc(data.Generated) + '</b></span>';
+
+  // Compliance ring: healthy / unknown / unhealthy segments
+  var R = 48, C = 2 * Math.PI * R, off = 0, segs = '';
+  [['Healthy', 'var(--pass)'], ['Unknown', 'var(--unk)'], ['Unhealthy', 'var(--fail)']].forEach(function (p) {
+    var len = total ? states[p[0]] / total * C : 0;
+    if (len > 0) {
+      segs += '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="' + p[1] + '" stroke-width="14" stroke-dasharray="' +
+        len.toFixed(2) + ' ' + (C - len).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 60 60)"/>';
+    }
+    off += len;
+  });
+  var ring = '<svg class="ring" viewBox="0 0 120 120" role="img" aria-label="' + compliance + '% of devices compliant">' +
+    '<circle cx="60" cy="60" r="' + R + '" fill="none" stroke="var(--line)" stroke-width="14"/>' + segs +
+    '<text x="60" y="62" text-anchor="middle" class="pct">' + compliance + '%</text>' +
+    '<text x="60" y="78" text-anchor="middle" class="lbl">COMPLIANT</text></svg>';
+  function leg(name, color) { return '<div><span class="dot" style="background:' + color + '"></span><b>' + states[name] + '</b> ' + name + '</div>'; }
+  function kpi(cls, label, value, sub) { return '<div class="panel kpi ' + cls + '"><h2>' + label + '</h2><div class="v">' + value + '</div><div class="s">' + sub + '</div></div>'; }
+  el('kpis').innerHTML =
+    '<div class="panel"><h2>Device compliance</h2><div class="ringcard">' + ring + '<div class="legend">' +
+    leg('Healthy', 'var(--pass)') + leg('Unhealthy', 'var(--fail)') + leg('Unknown', 'var(--unk)') + '</div></div></div>' +
+    kpi('', 'Devices reporting', total, 'from ' + esc(data.Source)) +
+    kpi(passRate >= 90 ? 'good' : (passRate >= 75 ? 'warn' : 'bad'), 'Check pass rate', passRate + '%', passed + ' of ' + evaluated + ' checks passed') +
+    kpi(critical ? 'bad' : 'good', 'Critical findings', critical, 'failed patch or security controls') +
+    kpi(unknowns ? 'warn' : 'good', 'Unknown readings', unknowns, 'checks that could not be read');
+
+  // Per-check compliance, grouped by severity, as stacked pass / fail / unknown bars
+  var html = '';
+  SEVS.forEach(function (sev) {
+    var rows = order.filter(function (n) { return stats[n].sev === sev; });
+    if (!rows.length) { return; }
+    html += '<div class="sevgroup"><div class="sevhead"><span class="pill sev-' + sev + '">' + sev + '</span>' +
+      (sev === 'Critical' ? 'Patching and security controls' : sev === 'High' ? 'Device availability' : 'Stability signals') + '</div>';
+    rows.forEach(function (n) {
+      var s = stats[n], pct = Math.round(s.PASS / s.n * 100), bar = '';
+      ['PASS', 'FAIL', 'UNKNOWN'].forEach(function (k) {
+        if (s[k]) { bar += '<i style="width:' + (s[k] / s.n * 100) + '%;background:' + COLOR[k] + '" title="' + k + ': ' + s[k] + '"></i>'; }
+      });
+      html += '<div class="crow"><div class="name">' + esc(n) + '</div><div class="sbar">' + bar + '</div>' +
+        '<div class="num"><b>' + pct + '%</b> &middot; ' + s.PASS + '/' + s.n + '</div></div>';
+    });
+    html += '</div>';
+  });
+  el('bychecks').innerHTML = html || '<div class="empty">No scored checks found.</div>';
+
+  // Top issues: worst severity first, then most devices affected
+  var issues = order.map(function (n) { return stats[n]; }).filter(function (s) { return s.hosts.length; });
+  issues.sort(function (a, b) { return SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev) || b.hosts.length - a.hosts.length || (a.name < b.name ? -1 : 1); });
+  el('issues').innerHTML = issues.length ? issues.slice(0, 6).map(function (s, i) {
+    var label = s.FAIL ? (s.FAIL + ' failing') : '';
+    if (s.UNKNOWN) { label += (label ? ', ' : '') + s.UNKNOWN + ' unknown'; }
+    return '<li><div class="rank">' + (i + 1) + '</div><div><div class="t">' + esc(s.name) + ' <span class="pill sev-' + s.sev + '">' + s.sev + '</span></div>' +
+      '<div class="hosts">' + s.hosts.map(function (h) { return '<span class="chip ' + (h.st === 'FAIL' ? 'f' : 'u') + '">' + esc(h.h) + '</span>'; }).join('') + '</div></div>' +
+      '<div class="cnt">' + label + '</div></li>';
+  }).join('') : '<li class="empty">No open issues. Every device passes every check.</li>';
+
+  // Device table, riskiest first, with expandable per-check detail
+  devs.sort(function (a, b) { return b.Risk - a.Risk || (a.Hostname < b.Hostname ? -1 : 1); });
+  var maxRisk = Math.max(10, Math.max.apply(null, devs.map(function (d) { return d.Risk; })));
+  el('devrows').innerHTML = devs.map(function (d, i) {
+    var sc = d.Checks.filter(scored);
+    var strip = sc.map(function (c) { return '<i style="background:' + (COLOR[c.Status] || '#8a96a8') + '" title="' + esc(c.Check + ': ' + c.Status) + '"></i>'; }).join('');
+    var bad = sc.filter(function (c) { return c.Status === 'FAIL' || c.Status === 'UNKNOWN'; });
+    bad.sort(function (a, b) { return SEVS.indexOf(a.Severity) - SEVS.indexOf(b.Severity); });
+    var finds = bad.length ? bad.map(function (c) { return '<span class="chip ' + (c.Status === 'FAIL' ? 'f' : 'u') + '">' + esc(c.Check) + '</span>'; }).join(' ') : '<span class="ts">None</span>';
+    var rc = d.Risk >= 10 ? 'var(--fail)' : d.Risk > 0 ? 'var(--unk)' : 'var(--pass)';
+    var text = (d.Hostname + ' ' + d.OS + ' ' + bad.map(function (c) { return c.Check; }).join(' ')).toLowerCase();
+    var detail = d.Checks.map(function (c) {
+      return '<tr><td>' + esc(c.Check) + '</td><td>' + (c.Severity === 'Info' ? '<span class="ts">Info</span>' : '<span class="pill sev-' + c.Severity + '">' + c.Severity + '</span>') +
+        '</td><td><span class="pill st-' + esc(c.Status) + '">' + esc(c.Status) + '</span></td><td>' + esc(c.Result) + '</td></tr>';
+    }).join('');
+    return '<tr class="dev" tabindex="0" aria-expanded="false" data-i="' + i + '" data-state="' + esc(d.State) + '" data-text="' + esc(text) + '">' +
+      '<td><span class="caret">&#9656;</span>' + esc(d.Hostname) + '</td>' +
+      '<td><span class="pill st-' + esc(d.State) + '">' + esc(d.State) + '</span></td>' +
+      '<td class="os">' + esc(d.OS || 'Not reported') + '</td>' +
+      '<td><div class="risk"><div class="rb"><i style="width:' + Math.min(100, d.Risk / maxRisk * 100) + '%;background:' + rc + '"></i></div>' + d.Risk + '</div></td>' +
+      '<td><div class="strip">' + strip + '</div></td>' +
+      '<td>' + finds + '</td>' +
+      '<td class="ts">' + esc(fmtTime(d.Timestamp)) + '</td></tr>' +
+      '<tr class="detail" data-for="' + i + '" hidden><td colspan="7"><table class="dtable"><thead><tr><th>Check</th><th>Severity</th><th>Status</th><th>Result</th></tr></thead><tbody>' +
+      detail + '</tbody></table></td></tr>';
+  }).join('');
+
+  function toggle(row) {
+    var det = document.querySelector('tr.detail[data-for="' + row.getAttribute('data-i') + '"]');
+    var open = det.hidden;
+    det.hidden = !open;
+    row.classList.toggle('open', open);
+    row.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  el('devrows').addEventListener('click', function (e) {
+    var row = e.target.closest('tr.dev'); if (row) { toggle(row); }
+  });
+  el('devrows').addEventListener('keydown', function (e) {
+    var row = e.target.closest('tr.dev');
+    if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(row); }
+  });
+
+  // Filter by state and search text
+  var current = 'All';
+  var counts = { All: total, Unhealthy: states.Unhealthy, Unknown: states.Unknown, Healthy: states.Healthy };
+  el('filters').innerHTML = ['All', 'Unhealthy', 'Unknown', 'Healthy'].map(function (f) {
+    return '<button type="button" data-f="' + f + '"' + (f === current ? ' class="on"' : '') + '>' + f + ' (' + counts[f] + ')</button>';
+  }).join('');
+  function apply() {
+    var q = el('q').value.trim().toLowerCase();
+    Array.prototype.forEach.call(document.querySelectorAll('tr.dev'), function (row) {
+      var show = (current === 'All' || row.getAttribute('data-state') === current) && (!q || row.getAttribute('data-text').indexOf(q) !== -1);
+      row.style.display = show ? '' : 'none';
+      var det = document.querySelector('tr.detail[data-for="' + row.getAttribute('data-i') + '"]');
+      det.style.display = show ? '' : 'none';
+    });
+  }
+  el('filters').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) { return; }
+    current = b.getAttribute('data-f');
+    Array.prototype.forEach.call(el('filters').children, function (x) { x.classList.toggle('on', x === b); });
+    apply();
+  });
+  el('q').addEventListener('input', apply);
+})();
+</script>
 </body></html>
-"@
-$html | Out-File $OutFile -Encoding utf8
-Write-Host "Dashboard saved to $OutFile"
+'@
+
+$html = $head + '<script id="fleet-data" type="application/json">' + $json + '</script>' + "`n" + $app
+$html | Out-File -FilePath $OutFile -Encoding utf8
+Write-Host "Dashboard saved to $OutFile ($($fleet.Count) devices)"

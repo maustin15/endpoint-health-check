@@ -1,20 +1,58 @@
 # Creates 5 simulated devices with planted problems
-$outDir = Join-Path $PSScriptRoot "sample-data"
+# Same JSON shape as HealthCheck.ps1, with realistic results, so the dashboard can't tell fake from real
+$root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+$outDir = Join-Path $root "sample-data"
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-$checkNames = "Operating System","Last Windows Update","Disk Space (C:)","Windows Firewall","Windows Defender","BitLocker (C:)","System Uptime","Critical Services","System Errors (24h)","Network Connectivity"
-$devices = @{
-    "LAPTOP-HR01"  = @{}
-    "LAPTOP-FIN02" = @{ "BitLocker (C:)" = "FAIL"; "Last Windows Update" = "FAIL" }
-    "DESKTOP-OPS03"= @{ "Disk Space (C:)" = "FAIL"; "System Uptime" = "FAIL" }
-    "LAPTOP-DEV04" = @{ "Windows Firewall" = "FAIL"; "Windows Defender" = "FAIL"; "Critical Services" = "FAIL" }
-    "KIOSK-LOB05"  = @{ "BitLocker (C:)" = "UNKNOWN"; "Network Connectivity" = "FAIL" }
-}
-foreach ($name in $devices.Keys) {
-    $checks = foreach ($c in $checkNames) {
-        $status = if ($devices[$name].ContainsKey($c)) { $devices[$name][$c] } elseif ($c -eq "Operating System") { "INFO" } else { "PASS" }
-        [PSCustomObject]@{ Check = $c; Result = "Simulated"; Status = $status }
+$now = Get-Date
+
+$checkNames = "Operating System","Last Windows Update","Disk Space (C:)","Windows Firewall","Windows Defender",
+              "BitLocker (C:)","System Uptime","Critical Services","System Errors (24h)","Network Connectivity"
+
+# Each device lists only its planted problems; everything else reports a healthy baseline
+$fleet = @(
+    @{ Hostname = "LAPTOP-HR01"; OS = "Windows 11 Enterprise"; Build = 22631; Uptime = 2; MinutesAgo = 6
+       Disk = "141.8 GB free (59.6%)"; Problems = @{} }
+    @{ Hostname = "LAPTOP-FIN02"; OS = "Windows 11 Enterprise"; Build = 22631; Uptime = 4; MinutesAgo = 11
+       Disk = "96.3 GB free (40.5%)"; Problems = @{
+           "Last Windows Update" = "KB5031356 installed 47 days ago", "FAIL"
+           "BitLocker (C:)"      = "Protection Off, 0% encrypted", "FAIL" } }
+    @{ Hostname = "DESKTOP-OPS03"; OS = "Windows 10 Enterprise"; Build = 19045; Uptime = 38; MinutesAgo = 9
+       Disk = ""; Problems = @{
+           "Disk Space (C:)" = "8.2 GB free (3.4%)", "FAIL"
+           "System Uptime"   = "38 days since last restart", "FAIL" } }
+    @{ Hostname = "LAPTOP-DEV04"; OS = "Windows 11 Pro"; Build = 26100; Uptime = 1; MinutesAgo = 3
+       Disk = "212.4 GB free (44.7%)"; Problems = @{
+           "Windows Firewall"  = "Domain: On, Private: Off, Public: Off", "FAIL"
+           "Windows Defender"  = "Real-time protection Off, definitions 12 days old", "FAIL"
+           "Critical Services" = "Not running: WinDefend, mpssvc", "FAIL" } }
+    @{ Hostname = "KIOSK-LOB05"; OS = "Windows 10 Enterprise LTSC"; Build = 19044; Uptime = 6; MinutesAgo = 132
+       Disk = "71.5 GB free (61.2%)"; Problems = @{
+           "BitLocker (C:)"       = "Run PowerShell as Administrator to check", "UNKNOWN"
+           "Network Connectivity" = "DNS Failed, Internet Failed", "FAIL" } }
+)
+
+foreach ($dev in $fleet) {
+    $boot = $now.AddDays(-$dev.Uptime).AddHours(-3)
+    $baseline = @{
+        "Operating System"     = "Microsoft $($dev.OS) (build $($dev.Build)), last restart $boot", "INFO"
+        "Last Windows Update"  = "KB5046617 installed 9 days ago", "PASS"
+        "Disk Space (C:)"      = $dev.Disk, "PASS"
+        "Windows Firewall"     = "Domain: On, Private: On, Public: On", "PASS"
+        "Windows Defender"     = "Real-time protection On, definitions 0 days old", "PASS"
+        "BitLocker (C:)"       = "Protection On, 100% encrypted", "PASS"
+        "System Uptime"        = "$($dev.Uptime) days since last restart", "PASS"
+        "Critical Services"    = "All 5 running", "PASS"
+        "System Errors (24h)"  = "$($dev.Uptime % 4 + 1) critical or error events", "PASS"
+        "Network Connectivity" = "DNS OK, Internet OK", "PASS"
     }
-    [PSCustomObject]@{ Hostname = $name; Timestamp = (Get-Date).ToString("s"); Checks = $checks } |
-        ConvertTo-Json -Depth 3 | Out-File (Join-Path $outDir "$name.json") -Encoding utf8
+    $checks = foreach ($c in $checkNames) {
+        $r = if ($dev.Problems.ContainsKey($c)) { $dev.Problems[$c] } else { $baseline[$c] }
+        [PSCustomObject]@{ Check = $c; Result = $r[0]; Status = $r[1] }
+    }
+    [PSCustomObject]@{
+        Hostname  = $dev.Hostname
+        Timestamp = $now.AddMinutes(-$dev.MinutesAgo).ToString("s")
+        Checks    = $checks
+    } | ConvertTo-Json -Depth 3 | Out-File (Join-Path $outDir "$($dev.Hostname).json") -Encoding utf8
 }
-Write-Host "Created $($devices.Count) sample devices in $outDir"
+Write-Host "Created $($fleet.Count) sample devices in $outDir"
