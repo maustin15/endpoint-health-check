@@ -12,12 +12,17 @@ $results += [PSCustomObject]@{
 }
 
 # Check 2: Last Windows update (FAIL if older than 30 days)
-$lastUpdate = Get-HotFix | Where-Object InstalledOn | Sort-Object InstalledOn -Descending | Select-Object -First 1
-$daysSince = (New-TimeSpan -Start $lastUpdate.InstalledOn -End (Get-Date)).Days
-$results += [PSCustomObject]@{
-    Check  = "Last Windows Update"
-    Result = "$($lastUpdate.HotFixID) installed $daysSince days ago"
-    Status = if ($daysSince -le 30) { "PASS" } else { "FAIL" }
+try {
+    $lastUpdate = Get-HotFix -ErrorAction Stop | Where-Object InstalledOn | Sort-Object InstalledOn -Descending | Select-Object -First 1
+    if (-not $lastUpdate) { throw "No hotfix dates found" }
+    $daysSince = (New-TimeSpan -Start $lastUpdate.InstalledOn -End (Get-Date)).Days
+    $results += [PSCustomObject]@{
+        Check  = "Last Windows Update"
+        Result = "$($lastUpdate.HotFixID) installed $daysSince days ago"
+        Status = if ($daysSince -le 30) { "PASS" } else { "FAIL" }
+    }
+} catch {
+    $results += [PSCustomObject]@{ Check = "Last Windows Update"; Result = "Could not read update history"; Status = "UNKNOWN" }
 }
 
 # Check 3: Disk space (FAIL if under 15% free)
