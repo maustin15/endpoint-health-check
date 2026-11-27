@@ -1,3 +1,5 @@
 PROJECT_NOTES.md
 output/
 dashboard.html
+*.exe
+build/

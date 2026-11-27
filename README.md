@@ -39,3 +39,11 @@ and Healthy otherwise. A failure outranks an unknown.
 ![Fleet dashboard](docs/dashboard.png)
 
 **Live demo:** https://maustin15.github.io/endpoint-health-check/
+
+## Try it on your PC
+
+Download **EndpointHealthCheck.exe** from the [latest release](https://github.com/maustin15/endpoint-health-check/releases/latest) and double-click it. It runs the 10 checks on your PC (read-only, no admin needed), adds the 5 sample devices, and opens the dashboard in your browser.
+
+Windows shows a SmartScreen warning because the EXE isn't code-signed. Click **More info**, then **Run anyway**.
+
+To rebuild the EXE: `Install-Module ps2exe -Scope CurrentUser`, then `.\Build-Exe.ps1`.
