@@ -18,9 +18,12 @@ $policy = @(
     @{ Name = "Windows Firewall";     Match = "Windows Firewall";     Severity = "Critical"; Rule = "Domain, Private and Public profiles all on" }
     @{ Name = "Windows Defender";     Match = "Windows Defender";     Severity = "Critical"; Rule = "Real-time protection on, definitions 7 days old or newer" }
     @{ Name = "BitLocker";            Match = "BitLocker*";           Severity = "Critical"; Rule = "BitLocker protection on for C:" }
+    @{ Name = "TPM and Secure Boot";  Match = "TPM and Secure Boot";  Severity = "Critical"; Rule = "TPM present and ready, Secure Boot on (needs a UEFI PC)" }
     @{ Name = "Disk Space";           Match = "Disk Space*";          Severity = "High";     Rule = "At least 15% free on every local drive; each drive gets its own row, e.g. Disk Space (C:)" }
     @{ Name = "Critical Services";    Match = "Critical Services";    Severity = "High";     Rule = "Defender, Firewall, Event Log, DNS Client and BFE running" }
     @{ Name = "Network Connectivity"; Match = "Network Connectivity"; Severity = "High";     Rule = "DNS resolves and the internet is reachable" }
+    @{ Name = "Local Administrators"; Match = "Local Administrators"; Severity = "High";     Rule = "At most 1 enabled admin account besides the built-in Administrator" }
+    @{ Name = "Pending Reboot";       Match = "Pending Reboot";       Severity = "Medium";   Rule = "No restart waiting to finish installing updates or changes" }
     @{ Name = "System Uptime";        Match = "System Uptime";        Severity = "Medium";   Rule = "Restarted within the last 14 days" }
     @{ Name = "System Errors (24h)";  Match = "System Errors*";       Severity = "Medium";   Rule = "10 or fewer critical or error events in 24 hours" }
     @{ Name = "Operating System";     Match = "Operating System";     Severity = "Info";     Rule = "Reported for inventory (OS and build), not scored" }

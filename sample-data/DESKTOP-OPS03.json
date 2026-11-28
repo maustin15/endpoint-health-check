@@ -1,10 +1,10 @@
 ﻿{
     "Hostname":  "DESKTOP-OPS03",
-    "Timestamp":  "2026-11-27T17:51:16",
+    "Timestamp":  "2026-11-27T20:01:15",
     "Checks":  [
                    {
                        "Check":  "Operating System",
-                       "Result":  "Microsoft Windows 10 Enterprise (build 19045), last restart 10/20/2026 15:00:16",
+                       "Result":  "Microsoft Windows 10 Enterprise (build 19045), last restart 10/20/2026 17:10:15",
                        "Status":  "INFO"
                    },
                    {
@@ -50,6 +50,21 @@
                    {
                        "Check":  "Network Connectivity",
                        "Result":  "DNS OK, Internet OK",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Pending Reboot",
+                       "Result":  "Restart pending: Windows Update, Component servicing",
+                       "Status":  "FAIL"
+                   },
+                   {
+                       "Check":  "TPM and Secure Boot",
+                       "Result":  "TPM ready, Secure Boot On",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Local Administrators",
+                       "Result":  "1 enabled admin account besides the built-in Administrator",
                        "Status":  "PASS"
                    }
                ]

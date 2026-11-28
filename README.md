@@ -13,10 +13,15 @@ similar in spirit to Intune or SCCM compliance reporting.
 | Windows Firewall | Any profile off |
 | Windows Defender | Real-time off or definitions over 7 days old |
 | BitLocker | C: not protected |
+| TPM and Secure Boot | TPM missing or not ready, or Secure Boot off |
+| Local Administrators | More than 1 enabled admin account besides the built-in Administrator (counts only, no names) |
 | System Uptime | No restart in 14+ days |
 | Critical Services | Defender, Firewall, EventLog, DNS Client or BFE stopped |
 | System Errors | More than 10 critical/error events in 24h |
 | Network | DNS or internet unreachable |
+| Pending Reboot | Windows is waiting for a restart to finish installing updates |
+
+Operating system and build are also reported for inventory, but not scored.
 
 ## How to run
 
@@ -26,7 +31,7 @@ similar in spirit to Intune or SCCM compliance reporting.
 .\New-FleetDashboard.ps1   # build dashboard.html from sample-data
 ```
 
-Run as Administrator for the BitLocker check.
+Run as Administrator for the BitLocker and TPM / Secure Boot checks.
 
 ## How it works
 
@@ -42,8 +47,8 @@ and Healthy otherwise. A failure outranks an unknown.
 
 ## Try it on your PC
 
-Download **EndpointHealthCheck.exe** from the [latest release](https://github.com/maustin15/endpoint-health-check/releases/latest) and double-click it. It runs the 10 checks on your PC (read-only, no admin needed), adds the 5 sample devices, and opens the dashboard in your browser.
+Download the latest **EndpointHealthCheck** EXE from [Releases](https://github.com/maustin15/endpoint-health-check/releases/latest) and double-click it. It asks for administrator rights (so BitLocker and TPM can be read; choose No to run without them), runs the 13 read-only checks on your PC, and shows the results in a small window with a Healthy / Unhealthy badge and a risk score. **Export HTML report** saves the full dashboard for your PC.
 
 Windows shows a SmartScreen warning because the EXE isn't code-signed. Click **More info**, then **Run anyway**.
 
-To rebuild the EXE: `Install-Module ps2exe -Scope CurrentUser`, then `.\Build-Exe.ps1`.
+To rebuild the EXE: `Install-Module ps2exe -Scope CurrentUser`, then `.\Build-Exe.ps1 -Version 1.3.0`.

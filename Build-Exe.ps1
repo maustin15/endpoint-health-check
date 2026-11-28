@@ -1,9 +1,9 @@
-# Builds EndpointHealthCheck-v<Version>.exe: a small Windows app that runs the 10 checks on this PC
+# Builds EndpointHealthCheck-v<Version>.exe: a small Windows app that runs the 13 checks on this PC
 # and shows the results in its own window, with Rescan and Export HTML report buttons.
 # HealthCheck.ps1 and New-FleetDashboard.ps1 are embedded inside the EXE, so it needs no other files and no admin rights.
 # One-time setup: Install-Module ps2exe -Scope CurrentUser
-# Usage: .\Build-Exe.ps1 -Version 1.2.2
-param([string]$Version = "1.2.2")
+# Usage: .\Build-Exe.ps1 -Version 1.3.0
+param([string]$Version = "1.3.0")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 
@@ -158,6 +158,8 @@ function Get-Severity([string]$Check) {
         "Windows Firewall"     { return "Critical" }
         "Windows Defender"     { return "Critical" }
         "BitLocker*"           { return "Critical" }
+        "TPM and Secure Boot"  { return "Critical" }
+        "Local Administrators" { return "High" }
         "Disk Space*"          { return "High" }
         "Critical Services"    { return "High" }
         "Network Connectivity" { return "High" }
@@ -197,7 +199,7 @@ $badgeFont = New-Font 10 "Bold"
 # ---------- Window ----------
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Endpoint Health Check"
-$form.ClientSize = New-Object System.Drawing.Size(940, 720)
+$form.ClientSize = New-Object System.Drawing.Size(940, 760)
 $form.MinimumSize = New-Object System.Drawing.Size(760, 480)
 $form.StartPosition = "CenterScreen"
 $form.BackColor = $ui.Bg
@@ -273,7 +275,7 @@ $grid.EnableHeadersVisualStyles = $false
 $grid.ColumnHeadersBorderStyle = "None"
 $grid.ColumnHeadersHeightSizeMode = "DisableResizing"
 $grid.ColumnHeadersHeight = 36
-$grid.RowTemplate.Height = 44
+$grid.RowTemplate.Height = 34
 $grid.AutoSizeColumnsMode = "Fill"
 $grid.DefaultCellStyle.BackColor = $ui.Bg
 $grid.DefaultCellStyle.ForeColor = $ui.Text

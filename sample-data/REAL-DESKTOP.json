@@ -1,6 +1,6 @@
-﻿{
+{
     "Hostname":  "REAL-DESKTOP",
-    "Timestamp":  "2026-11-27T18:39:25",
+    "Timestamp":  "2026-11-27T20:10:07",
     "Checks":  [
                    {
                        "Check":  "Operating System",
@@ -14,7 +14,7 @@
                    },
                    {
                        "Check":  "Disk Space (C:)",
-                       "Result":  "25.6 GB free (1.4%)",
+                       "Result":  "24.9 GB free (1.3%)",
                        "Status":  "FAIL"
                    },
                    {
@@ -29,8 +29,8 @@
                    },
                    {
                        "Check":  "BitLocker (C:)",
-                       "Result":  "Protection Off, 0% encrypted",
-                       "Status":  "FAIL"
+                       "Result":  "Run PowerShell as Administrator to check",
+                       "Status":  "UNKNOWN"
                    },
                    {
                        "Check":  "System Uptime",
@@ -51,6 +51,21 @@
                        "Check":  "Network Connectivity",
                        "Result":  "DNS OK, Internet OK",
                        "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Pending Reboot",
+                       "Result":  "Restart pending: File rename operations",
+                       "Status":  "FAIL"
+                   },
+                   {
+                       "Check":  "TPM and Secure Boot",
+                       "Result":  "Run as Administrator on a UEFI PC to check",
+                       "Status":  "UNKNOWN"
+                   },
+                   {
+                       "Check":  "Local Administrators",
+                       "Result":  "2 enabled admin accounts besides the built-in Administrator",
+                       "Status":  "FAIL"
                    }
                ],
     "RealScan":  true

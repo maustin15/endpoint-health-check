@@ -115,6 +115,68 @@ $results += [PSCustomObject]@{
     Result = "DNS $(if ($dnsOk) { 'OK' } else { 'Failed' }), Internet $(if ($pingOk) { 'OK' } else { 'Failed' })"
     Status = if ($dnsOk -and $pingOk) { "PASS" } else { "FAIL" }
 }
+
+# Check 11: Pending reboot (FAIL if Windows is waiting for a restart to finish installing changes)
+$pendingReasons = @()
+if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending") { $pendingReasons += "Component servicing" }
+if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired") { $pendingReasons += "Windows Update" }
+$renames = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager" -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
+if ($renames) { $pendingReasons += "File rename operations" }
+$results += [PSCustomObject]@{
+    Check  = "Pending Reboot"
+    Result = if ($pendingReasons) { "Restart pending: $($pendingReasons -join ', ')" } else { "No restart pending" }
+    Status = if ($pendingReasons) { "FAIL" } else { "PASS" }
+}
+
+# Check 12: TPM and Secure Boot (FAIL if either is off; needs Administrator and a UEFI PC to read)
+try {
+    $tpm = Get-Tpm -ErrorAction Stop
+    $secureBoot = Confirm-SecureBootUEFI -ErrorAction Stop
+    $tpmText = if (-not $tpm.TpmPresent) { "not found" } elseif ($tpm.TpmReady) { "ready" } else { "present but not ready" }
+    $results += [PSCustomObject]@{
+        Check  = "TPM and Secure Boot"
+        Result = "TPM $tpmText, Secure Boot $(if ($secureBoot) { 'On' } else { 'Off' })"
+        Status = if ($tpm.TpmPresent -and $tpm.TpmReady -and $secureBoot) { "PASS" } else { "FAIL" }
+    }
+} catch {
+    $results += [PSCustomObject]@{ Check = "TPM and Secure Boot"; Result = "Run as Administrator on a UEFI PC to check"; Status = "UNKNOWN" }
+}
+
+# Check 13: Local administrators (FAIL if more than 1 enabled account besides the built-in Administrator)
+# Only the count is reported, never account names, so results are safe to share
+try {
+    try {
+        $admins = @(foreach ($m in Get-LocalGroupMember -SID "S-1-5-32-544" -ErrorAction Stop) {
+            if ($m.ObjectClass -ne "User" -or $m.SID.Value -like "*-500") { continue }
+            $localUser = Get-LocalUser -SID $m.SID -ErrorAction SilentlyContinue
+            if ($localUser -and -not $localUser.Enabled) { continue }
+            $m.SID.Value
+        })
+    } catch {
+        # Get-LocalGroupMember fails on some PCs signed in with Microsoft or Entra accounts, so fall back to ADSI
+        $group = [ADSI]"WinNT://./Administrators,group"
+        $admins = @(foreach ($m in @($group.Invoke("Members"))) {
+            try {
+                $type = $m.GetType()
+                $sidBytes = $type.InvokeMember("objectSid", "GetProperty", $null, $m, $null)
+                $sid = (New-Object Security.Principal.SecurityIdentifier($sidBytes, 0)).Value
+                if ($type.InvokeMember("Class", "GetProperty", $null, $m, $null) -ne "User" -or $sid -like "*-500") { continue }
+                $flags = 0
+                try { $flags = $type.InvokeMember("UserFlags", "GetProperty", $null, $m, $null) } catch { }
+                if ($flags -band 2) { continue }   # 2 = account disabled
+                $sid
+            } catch { }
+        })
+    }
+    $results += [PSCustomObject]@{
+        Check  = "Local Administrators"
+        Result = "$($admins.Count) enabled admin account$(if ($admins.Count -ne 1) { 's' }) besides the built-in Administrator"
+        Status = if ($admins.Count -gt 1) { "FAIL" } else { "PASS" }
+    }
+} catch {
+    $results += [PSCustomObject]@{ Check = "Local Administrators"; Result = "Could not read the Administrators group"; Status = "UNKNOWN" }
+}
+
 $results | Format-Table -AutoSize -Wrap
 # Save results as JSON for the fleet dashboard
 $outDir = Join-Path $PSScriptRoot "output"

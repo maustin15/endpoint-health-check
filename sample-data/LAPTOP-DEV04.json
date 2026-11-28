@@ -1,10 +1,10 @@
 ﻿{
     "Hostname":  "LAPTOP-DEV04",
-    "Timestamp":  "2026-11-27T17:57:16",
+    "Timestamp":  "2026-11-27T20:07:15",
     "Checks":  [
                    {
                        "Check":  "Operating System",
-                       "Result":  "Microsoft Windows 11 Pro (build 26100), last restart 11/26/2026 15:00:16",
+                       "Result":  "Microsoft Windows 11 Pro (build 26100), last restart 11/26/2026 17:10:15",
                        "Status":  "INFO"
                    },
                    {
@@ -51,6 +51,21 @@
                        "Check":  "Network Connectivity",
                        "Result":  "DNS OK, Internet OK",
                        "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Pending Reboot",
+                       "Result":  "No restart pending",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "TPM and Secure Boot",
+                       "Result":  "TPM ready, Secure Boot On",
+                       "Status":  "PASS"
+                   },
+                   {
+                       "Check":  "Local Administrators",
+                       "Result":  "3 enabled admin accounts besides the built-in Administrator",
+                       "Status":  "FAIL"
                    }
                ]
 }
