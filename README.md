@@ -43,6 +43,10 @@ and Healthy otherwise. A failure outranks an unknown.
 
 ![Fleet dashboard](docs/dashboard.png)
 
+### Desktop app
+
+The EXE scans the PC it runs on and shows the results in a native window. You can rescan or export an HTML report.
+
 ![Endpoint Health Check app](docs/app.png)
 
 **Live demo:** https://maustin15.github.io/endpoint-health-check/
