@@ -43,6 +43,8 @@ and Healthy otherwise. A failure outranks an unknown.
 
 ![Fleet dashboard](docs/dashboard.png)
 
+![Endpoint Health Check app](docs/app.png)
+
 **Live demo:** https://maustin15.github.io/endpoint-health-check/
 
 ## Try it on your PC
