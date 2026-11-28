@@ -69,7 +69,9 @@ $fleet = foreach ($f in $files) {
     $failed = @($checks | Where-Object { $_.Status -eq "FAIL" } | Sort-Object { $weight[$_.Severity] } -Descending)
     $unread = @($checks | Where-Object { $_.Status -eq "UNKNOWN" } | Sort-Object { $weight[$_.Severity] } -Descending)
     $list = { param($items) ($items | ForEach-Object { "$($_.Check) - $($_.Severity)" }) -join ", " }
-    $reason = if ($failed.Count -eq 1) { "Because 1 check failed: " + (& $list $failed) }
+    $plural = { param($n) if ($n -ne 1) { "s" } }
+    $reason = if ($failed.Count -and $unread.Count) { "Because $($failed.Count) check$(& $plural $failed.Count) failed and $($unread.Count) could not be read: " + (& $list $failed) + "; could not read: " + (& $list $unread) }
+              elseif ($failed.Count -eq 1) { "Because 1 check failed: " + (& $list $failed) }
               elseif ($failed.Count -gt 1) { "Because $($failed.Count) checks failed: " + (& $list $failed) }
               elseif ($unread.Count -eq 1) { "Because 1 check could not be read: " + (& $list $unread) }
               elseif ($unread.Count -gt 1) { "Because $($unread.Count) checks could not be read: " + (& $list $unread) }
@@ -94,10 +96,16 @@ $fleet = foreach ($f in $files) {
     }
 }
 
+# Say where the data came from, e.g. "1 real scan + sample data"
+$realN = @($fleet | Where-Object { $_.RealScan }).Count
+$source = if (-not $realN) { Split-Path $DataPath -Leaf }
+          elseif ($realN -eq @($fleet).Count) { "$realN real scan$(if ($realN -ne 1) { 's' })" }
+          else { "$realN real scan$(if ($realN -ne 1) { 's' }) + sample data" }
+
 # Hand the results to the page as JSON; the page draws the charts and handles filtering
 $payload = [PSCustomObject]@{
     Generated = (Get-Date).ToString("yyyy-MM-dd HH:mm")
-    Source    = Split-Path $DataPath -Leaf
+    Source    = $source
     Devices   = @($fleet)
 }
 $json = (ConvertTo-Json -InputObject $payload -Depth 5 -Compress) -replace '</', '<\/'

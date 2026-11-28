@@ -2,8 +2,8 @@
 # and shows the results in its own window, with Rescan and Export HTML report buttons.
 # HealthCheck.ps1 and New-FleetDashboard.ps1 are embedded inside the EXE, so it needs no other files and no admin rights.
 # One-time setup: Install-Module ps2exe -Scope CurrentUser
-# Usage: .\Build-Exe.ps1 -Version 1.3.0
-param([string]$Version = "1.3.0")
+# Usage: .\Build-Exe.ps1 -Version 1.3.1
+param([string]$Version = "1.3.1")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 
@@ -476,7 +476,10 @@ function Start-Scan {
         $failed = @($rows | Where-Object { $_.Status -eq "FAIL" } | Sort-Object { $weight[$_.Severity] } -Descending)
         $unread = @($rows | Where-Object { $_.Status -eq "UNKNOWN" } | Sort-Object { $weight[$_.Severity] } -Descending)
         $names = { param($items) ($items | ForEach-Object { "$($_.Check) - $($_.Severity)" }) -join ", " }
-        if ($failed.Count) {
+        if ($failed.Count -and $unread.Count) {
+            $lblReason.Text = "Because $($failed.Count) check$(if ($failed.Count -ne 1) { 's' }) failed and $($unread.Count) could not be read: " + (& $names $failed) + "; could not read: " + (& $names $unread)
+            $lblReason.ForeColor = $pill.FAIL.Fore
+        } elseif ($failed.Count) {
             $lblReason.Text = "Because $($failed.Count) check$(if ($failed.Count -ne 1) { 's' }) failed: " + (& $names $failed)
             $lblReason.ForeColor = $pill.FAIL.Fore
         } elseif ($unread.Count) {
