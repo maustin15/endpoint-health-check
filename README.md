@@ -1,10 +1,10 @@
-# Endpoint Health Check
+﻿# Endpoint Health Check
 
 A PowerShell toolkit that audits Windows endpoints against 13 security and
 health checks, then rolls the results up into a fleet compliance dashboard,
 similar in spirit to Intune or SCCM compliance reporting.
 
-**[View the live demo](https://maustin15.github.io/endpoint-health-check/)** · **[Download the app](https://github.com/maustin15/endpoint-health-check/releases/latest)**
+**[View the live demo](https://maustin15.github.io/endpoint-health-check/)** Â· **[Download the app](https://github.com/maustin15/endpoint-health-check/releases/latest)**
 
 ![Fleet dashboard](docs/dashboard.png)
 
@@ -73,5 +73,5 @@ Medium 2). A check that could not be read counts half.
 
 ```powershell
 Install-Module ps2exe -Scope CurrentUser
-.\Build-Exe.ps1 -Version 1.3.0
+.\Build-Exe.ps1 -Version 1.3.1
 ```
