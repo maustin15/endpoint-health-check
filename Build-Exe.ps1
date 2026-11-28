@@ -2,8 +2,8 @@
 # and shows the results in its own window, with Rescan and Export HTML report buttons.
 # HealthCheck.ps1 and New-FleetDashboard.ps1 are embedded inside the EXE, so it needs no other files and no admin rights.
 # One-time setup: Install-Module ps2exe -Scope CurrentUser
-# Usage: .\Build-Exe.ps1 -Version 1.2.0
-param([string]$Version = "1.2.0")
+# Usage: .\Build-Exe.ps1 -Version 1.2.2
+param([string]$Version = "1.2.2")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 
@@ -93,6 +93,19 @@ $template = @'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# Ask for administrator rights so the BitLocker check can be read.
+# If the person says No at the Windows prompt, the app still runs and BitLocker shows Unknown.
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    $exe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    if ($exe -notmatch 'powershell(_ise)?\.exe$') {
+        try {
+            Start-Process -FilePath $exe -Verb RunAs -ErrorAction Stop
+            exit
+        } catch { }
+    }
+}
+
 function Get-Embedded([string]$Base64) {
     [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Base64))
 }
@@ -129,7 +142,13 @@ if ($dark) {
     }
 }
 $accent = Hex "#1F6FEB"
-$badgeStyle = @{ Healthy = $pill.PASS; Unhealthy = $pill.FAIL; Unknown = $pill.UNKNOWN; Scanning = $pill.WAIT }
+# The badge shows the device state (Healthy/Unhealthy/Unknown), not a check result (Pass/Fail)
+$badgeStyle = @{
+    Healthy   = @{ Label = "Healthy";   Back = $pill.PASS.Back;    Fore = $pill.PASS.Fore }
+    Unhealthy = @{ Label = "Unhealthy"; Back = $pill.FAIL.Back;    Fore = $pill.FAIL.Fore }
+    Unknown   = @{ Label = "Unknown";   Back = $pill.UNKNOWN.Back; Fore = $pill.UNKNOWN.Fore }
+    Scanning  = @{ Label = "Scanning";  Back = $pill.WAIT.Back;    Fore = $pill.WAIT.Fore }
+}
 $sevColor = @{ Critical = $pill.FAIL.Fore; High = $pill.UNKNOWN.Fore; Medium = $ui.Sub; Info = $ui.Sub }
 
 # ---------- Scoring: same severities and weights as the HTML dashboard ----------
@@ -178,7 +197,7 @@ $badgeFont = New-Font 10 "Bold"
 # ---------- Window ----------
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Endpoint Health Check"
-$form.ClientSize = New-Object System.Drawing.Size(900, 640)
+$form.ClientSize = New-Object System.Drawing.Size(940, 720)
 $form.MinimumSize = New-Object System.Drawing.Size(760, 480)
 $form.StartPosition = "CenterScreen"
 $form.BackColor = $ui.Bg
@@ -201,11 +220,18 @@ function New-Line {
 
 # Header: device name, OS, scan time, and on the right the overall badge and risk score
 $header = New-Object System.Windows.Forms.Panel
-$header.Dock = "Top"; $header.Height = 108; $header.BackColor = $ui.Surface
+$header.Dock = "Top"; $header.Height = 132; $header.BackColor = $ui.Surface
 $lblHost = New-Label $env:COMPUTERNAME (New-Font 17 "Bold") $ui.Text 18 14
 $lblOs   = New-Label "Reading system info..." (New-Font 9.75) $ui.Sub 21 54
 $lblTime = New-Label "" (New-Font 9) $ui.Sub 21 76
-$header.Controls.AddRange(@($lblHost, $lblOs, $lblTime))
+# One plain-language line on why the PC got its badge, e.g. "Because 2 checks failed: ..."
+$lblReason = New-Object System.Windows.Forms.Label
+$lblReason.Location = New-Object System.Drawing.Point(21, 100)
+$lblReason.Size = New-Object System.Drawing.Size(640, 22)
+$lblReason.AutoEllipsis = $true
+$lblReason.Font = New-Font 9.75 "Bold"
+$lblReason.BackColor = [System.Drawing.Color]::Transparent
+$header.Controls.AddRange(@($lblHost, $lblOs, $lblTime, $lblReason))
 
 $headerRight = New-Object System.Windows.Forms.Panel
 $headerRight.Dock = "Right"; $headerRight.Width = 260; $headerRight.BackColor = $ui.Surface
@@ -247,7 +273,7 @@ $grid.EnableHeadersVisualStyles = $false
 $grid.ColumnHeadersBorderStyle = "None"
 $grid.ColumnHeadersHeightSizeMode = "DisableResizing"
 $grid.ColumnHeadersHeight = 36
-$grid.RowTemplate.Height = 38
+$grid.RowTemplate.Height = 44
 $grid.AutoSizeColumnsMode = "Fill"
 $grid.DefaultCellStyle.BackColor = $ui.Bg
 $grid.DefaultCellStyle.ForeColor = $ui.Text
@@ -361,6 +387,18 @@ function New-Runspace {
     $script:rs.Open()
 }
 
+# Copies this PC's JSON and adds RealScan = true, so the HTML report shows the "Real scan" badge
+$markRealScan = '
+param($Source, $Destination)
+Remove-TypeData System.Array -ErrorAction SilentlyContinue
+foreach ($f in Get-ChildItem -Path $Source -Filter *.json) {
+    $d = Get-Content $f.FullName -Raw | ConvertFrom-Json
+    $d | Add-Member -NotePropertyName RealScan -NotePropertyValue $true -Force
+    $json = $d | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText((Join-Path $Destination $f.Name), $json, (New-Object Text.UTF8Encoding($false)))
+}
+'
+
 function Set-Busy([bool]$Busy) {
     $btnExport.Enabled = -not $Busy
     $btnRescan.Enabled = -not $Busy
@@ -373,6 +411,7 @@ function Start-Scan {
     $script:badgeState = "Scanning"; $badge.Invalidate()
     $lblRisk.Text = ""
     $lblTime.Text = ""
+    $lblReason.Text = ""
     try {
         Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
         [void](New-Item -ItemType Directory -Path $work -Force)
@@ -404,10 +443,19 @@ function Start-Scan {
                 $r = $results[$i]
                 $sev = Get-Severity $r.Check
                 [void]$rows.Add([PSCustomObject]@{ Check = [string]$r.Check; Status = [string]$r.Status; Severity = $sev })
-                $idx = $grid.Rows.Add([string]$r.Status, [string]$r.Check, $sev, [string]$r.Result)
+                $resultText = [string]$r.Result
+                if ($r.Check -like "BitLocker*" -and $r.Status -eq "UNKNOWN" -and -not $isAdmin) {
+                    $resultText = "Needs administrator. Reopen the app and choose Yes when Windows asks."
+                }
+                $idx = $grid.Rows.Add([string]$r.Status, [string]$r.Check, $sev, $resultText)
                 $grid.Rows[$idx].Cells[2].Style.ForeColor = $sevColor[$sev]
                 $grid.Rows[$idx].Cells[2].Style.SelectionForeColor = $sevColor[$sev]
-                if ($r.Check -eq "Operating System") { $lblOs.Text = ([string]$r.Result -split ', last restart')[0] }
+                if ($r.Check -eq "Operating System") {
+                    # The header already shows the Windows version, so the row shows the restart time in full
+                    $osParts = [string]$r.Result -split ', last restart '
+                    $lblOs.Text = $osParts[0]
+                    if ($osParts.Count -gt 1) { $grid.Rows[$idx].Cells[3].Value = "Last restart $($osParts[1])" }
+                }
             }
             $grid.ClearSelection()
         }
@@ -421,6 +469,22 @@ function Start-Scan {
             elseif ($r.Status -eq "UNKNOWN") { $risk += [math]::Ceiling($weight[$r.Severity] / 2) }
         }
         $badge.Invalidate()
+
+        # Explain the badge: list the failed (or unreadable) checks, most severe first
+        $failed = @($rows | Where-Object { $_.Status -eq "FAIL" } | Sort-Object { $weight[$_.Severity] } -Descending)
+        $unread = @($rows | Where-Object { $_.Status -eq "UNKNOWN" } | Sort-Object { $weight[$_.Severity] } -Descending)
+        $names = { param($items) ($items | ForEach-Object { "$($_.Check) - $($_.Severity)" }) -join ", " }
+        if ($failed.Count) {
+            $lblReason.Text = "Because $($failed.Count) check$(if ($failed.Count -ne 1) { 's' }) failed: " + (& $names $failed)
+            $lblReason.ForeColor = $pill.FAIL.Fore
+        } elseif ($unread.Count) {
+            $lblReason.Text = "Because $($unread.Count) check$(if ($unread.Count -ne 1) { 's' }) could not be read: " + (& $names $unread)
+            $lblReason.ForeColor = $pill.UNKNOWN.Fore
+        } else {
+            $lblReason.Text = "All checks passed"
+            $lblReason.ForeColor = $pill.PASS.Fore
+        }
+        $tip.SetToolTip($lblReason, "Any failed check makes a device Unhealthy, the same way compliance tools treat it. " + $lblReason.Text)
         $lblRisk.Text = "Risk score  $risk"
         $lblTime.Text = "Scanned " + (Get-Date).ToString("MMM d, yyyy 'at' h:mm tt")
 
@@ -428,11 +492,12 @@ function Start-Scan {
         $fail = @($statuses | Where-Object { $_ -eq "FAIL" }).Count
         $unknown = @($statuses | Where-Object { $_ -eq "UNKNOWN" }).Count
         $lblStatus.Text = "$pass passed, $fail failed, $unknown unknown"
+        if (-not $isAdmin) { $lblStatus.Text += "   |   Not running as administrator" }
 
-        # Keep this PC's results in their own folder for the HTML export
+        # Keep this PC's results in their own folder for the HTML export, marked as a real scan
         $script:reportData = Join-Path $work "This PC"
         [void](New-Item -ItemType Directory -Path $script:reportData -Force)
-        Copy-Item (Join-Path $work "output\*.json") $script:reportData
+        Invoke-Step $markRealScan @{ Source = (Join-Path $work "output"); Destination = $script:reportData }
     } catch {
         if (-not $script:closed) {
             [void][System.Windows.Forms.MessageBox]::Show($form, "The scan stopped: $($_.Exception.Message)", "Endpoint Health Check")

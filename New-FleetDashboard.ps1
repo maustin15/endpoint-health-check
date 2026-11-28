@@ -62,6 +62,16 @@ $fleet = foreach ($f in $files) {
         elseif ($c.Status -eq "UNKNOWN") { $risk += [math]::Ceiling($weight[$c.Severity] / 2) }
     }
 
+    # Plain-language reason for the state, shown under the state pill
+    $failed = @($checks | Where-Object { $_.Status -eq "FAIL" } | Sort-Object { $weight[$_.Severity] } -Descending)
+    $unread = @($checks | Where-Object { $_.Status -eq "UNKNOWN" } | Sort-Object { $weight[$_.Severity] } -Descending)
+    $list = { param($items) ($items | ForEach-Object { "$($_.Check) - $($_.Severity)" }) -join ", " }
+    $reason = if ($failed.Count -eq 1) { "Because 1 check failed: " + (& $list $failed) }
+              elseif ($failed.Count -gt 1) { "Because $($failed.Count) checks failed: " + (& $list $failed) }
+              elseif ($unread.Count -eq 1) { "Because 1 check could not be read: " + (& $list $unread) }
+              elseif ($unread.Count -gt 1) { "Because $($unread.Count) checks could not be read: " + (& $list $unread) }
+              else { "All checks passed" }
+
     # Inventory: OS caption and build come from the Operating System check
     $osCheck = $checks | Where-Object { $_.Check -eq "Operating System" } | Select-Object -First 1
     $os = if ($osCheck) { ($osCheck.Result -split ', last restart')[0] } else { "" }
@@ -75,6 +85,7 @@ $fleet = foreach ($f in $files) {
         Timestamp = [string]$ts
         OS        = $os
         State     = $state
+        Reason    = $reason
         Risk      = [int]$risk
         Checks    = $checks
     }
@@ -126,6 +137,7 @@ main{padding:22px 28px 30px;max-width:1500px;margin:0 auto}
 .grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-bottom:16px}
 .sevgroup{margin-bottom:12px}
 .sevhead{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:4px 0 6px}
+.why{font-size:11px;color:var(--muted);margin-top:4px;max-width:240px;white-space:normal;line-height:1.35}
 .pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;color:#fff;white-space:nowrap}
 .sev-Critical{background:var(--crit)} .sev-High{background:var(--high)} .sev-Medium{background:var(--med)}
 .st-PASS,.st-Healthy{background:var(--pass)} .st-FAIL,.st-Unhealthy{background:var(--fail)} .st-UNKNOWN,.st-Unknown{background:var(--unk);color:#3b2a00} .st-INFO{background:#8a96a8}
@@ -350,7 +362,7 @@ $app = @'
     }).join('');
     return '<tr class="dev" tabindex="0" aria-expanded="false" data-i="' + i + '" data-state="' + esc(d.State) + '" data-text="' + esc(text) + '">' +
       '<td><span class="caret">&#9656;</span>' + esc(d.Hostname) + (d.RealScan ? '<span class="real" title="Scanned by HealthCheck.ps1 on real hardware">Real scan</span>' : '') + '</td>' +
-      '<td><span class="pill st-' + esc(d.State) + '">' + esc(d.State) + '</span></td>' +
+      '<td><span class="pill st-' + esc(d.State) + '">' + esc(d.State) + '</span><div class="why">' + esc(d.Reason) + '</div></td>' +
       '<td class="os">' + esc(d.OS || 'Not reported') + '</td>' +
       '<td><div class="risk"><div class="rb"><i style="width:' + Math.min(100, d.Risk / maxRisk * 100) + '%;background:' + rc + '"></i></div>' + d.Risk + '</div></td>' +
       '<td><div class="strip">' + strip + '</div></td>' +
@@ -428,7 +440,7 @@ $deviceRows = foreach ($d in ($fleet | Sort-Object @{ Expression = "Risk"; Desce
         ForEach-Object { Enc "$($_.Check) ($($_.Status), $($_.Severity)): $($_.Result)" })
     $findText = if ($finds.Count) { $finds -join "<br>" } else { "None" }
     $tag = if ($d.RealScan) { ' <span class="real">Real scan</span>' } else { "" }
-    "<tr><td>$(Enc $d.Hostname)$tag</td><td><span class=`"pill st-$($d.State)`">$($d.State)</span></td><td>$(Enc $d.OS)</td><td>$($d.Risk)</td><td>$findText</td><td>$(Enc ($d.Timestamp -replace 'T', ' '))</td></tr>"
+    "<tr><td>$(Enc $d.Hostname)$tag</td><td><span class=`"pill st-$($d.State)`">$($d.State)</span><div class=`"why`">$(Enc $d.Reason)</div></td><td>$(Enc $d.OS)</td><td>$($d.Risk)</td><td>$findText</td><td>$(Enc ($d.Timestamp -replace 'T', ' '))</td></tr>"
 }
 
 $static = @"
